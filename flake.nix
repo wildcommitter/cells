@@ -37,6 +37,11 @@
         meta.description = "Show a crosvm guest window on niri inside a headless QEMU VM";
       };
 
+      checks.${system}.wlproxy = pkgs.runCommand "wlproxy-test" {
+        nativeBuildInputs = with pkgs; [ sway-unwrapped foot jq wayland-utils wayland-proxy-virtwl wlproxy ];
+        FONTCONFIG_FILE = pkgs.makeFontsConf { fontDirectories = [ pkgs.dejavu_fonts ]; };
+      } "mkdir -p /tmp; HOME=$TMPDIR bash ${./test/wlproxy/run.sh} && touch $out";
+
       devShells.${system}.default = pkgs.mkShell {
         packages = with pkgs; [
           cargo rustc clippy rustfmt

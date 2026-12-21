@@ -14,7 +14,7 @@ RUN cd /src/crosvm && for p in ../patches/*.patch; do patch -p1 < "$p" || exit 1
     install -Dm755 target/release/crosvm /out/usr/bin/crosvm
 COPY wlproxy/ /src/wlproxy/
 RUN cd /src/wlproxy && cargo build --locked --release && \
-    install -Dm755 target/release/cells-wlctx /out/usr/bin/cells-wlctx
+    install -Dm755 -t /out/usr/bin target/release/cells-wlctx target/release/cells-wlproxy
 
 # secureblue Sway image: the smallest Wayland desktop it ships (it has no niri image).
 # Check its signature before changing the digest; see docs/DECISIONS.md.

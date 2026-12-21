@@ -42,11 +42,21 @@ Both tested on the real image: two sandboxed guests, no denials, and other progr
 
 ## Guest proxy: wayland-proxy-virtwl
 Tested with foot. sommelier is marked broken in the pinned nixpkgs (failing for over a year).
-Its `--tag` title prefix is applied inside the guest, so it is not trustworthy; the host wlproxy must do it.
+Its `--tag` title prefix is applied inside the guest, so it is not trustworthy; `cells-wlproxy` labels windows instead.
 
 ## Restricted compositor access: security-context-v1
 Tested on niri 26.04 with `cells-wlctx` (in `wlproxy/`): screencopy, data-control, virtual input, layer-shell and
 session-lock are absent from the qube's socket and present on the normal one. niri's `-restricted` socket exists only
 on its main branch.
-Still offered to qubes, for wlproxy to filter: keyboard-shortcuts-inhibit, drm-lease, xdg-foreign, idle-inhibit,
-primary selection and the ordinary clipboard.
+
+## Host proxy: cells-wlproxy
+Rust, one process per qube, between crosvm and the restricted socket. It decodes every message against the protocol
+tables and disconnects a client on anything unknown or malformed. Tested in seconds by
+`nix build .#checks.x86_64-linux.wlproxy` and on the real image, with a guest that claims another qube's name.
+
+- Titles become `[qube] ...` and app_ids `cells.qube....`, including for windows that never set them.
+- Qubes see 11 globals; no dmabuf, activation, shortcut inhibition, primary selection or capture.
+- Clipboard and drag-and-drop are dropped both ways. That includes copy and paste between two windows of the same qube
+  until the clipboard service exists.
+- Not done: its own user, seccomp filter and SELinux domain. It runs as the session user for now.
+- Popups and subsurfaces carry no label of their own.

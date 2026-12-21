@@ -198,6 +198,8 @@ dependencies = [
 name = "wlproxy"
 version = "0.1.0"
 dependencies = [
+ "rustix",
+ "wayland-backend",
  "wayland-client",
  "wayland-protocols",
 ]

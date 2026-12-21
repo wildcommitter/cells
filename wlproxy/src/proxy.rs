@@ -1,0 +1,630 @@
+//! Filtering Wayland proxy for one qube, on the host side.
+//!
+//! Every message from the guest is decoded against the protocol tables before it
+//! is forwarded. Anything unknown, malformed or not allowed closes that client.
+//!
+//! - Only the globals in `allowed` exist for the qube.
+//! - Window titles start with `[qube]` and app_ids with `cells.qube.`, also for
+//!   windows that never set them, so compositor rules can trust both.
+//! - Clipboard and drag-and-drop never cross the proxy. That also stops copy and
+//!   paste between two windows of one qube until the clipboard service exists.
+use std::{
+    collections::{HashMap, VecDeque},
+    env, fs,
+    io::{self, IoSlice, IoSliceMut},
+    mem::MaybeUninit,
+    os::{
+        fd::{AsFd, OwnedFd},
+        unix::net::{UnixListener, UnixStream},
+    },
+    process::exit,
+    thread,
+};
+
+use rustix::{
+    event::{poll, PollFd, PollFlags},
+    net::{
+        recvmsg, sendmsg, RecvAncillaryBuffer, RecvAncillaryMessage, RecvFlags, SendAncillaryBuffer,
+        SendAncillaryMessage, SendFlags,
+    },
+};
+use wayland_backend::protocol::{ArgumentType, Interface, MessageDesc};
+use wayland_client::{protocol::*, Proxy};
+use wayland_protocols::{
+    wp::{
+        cursor_shape::v1::client::wp_cursor_shape_manager_v1::WpCursorShapeManagerV1,
+        fractional_scale::v1::client::wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1,
+        viewporter::client::wp_viewporter::WpViewporter,
+    },
+    xdg::{
+        decoration::zv1::client::zxdg_decoration_manager_v1::ZxdgDecorationManagerV1,
+        shell::client::xdg_wm_base::XdgWmBase,
+    },
+};
+
+type Iface = &'static Interface;
+type Result<T> = std::result::Result<T, String>;
+
+const SERVER_IDS: u32 = 0xff00_0000;
+const MAX_MESSAGE: usize = 4096;
+const MAX_LABEL: usize = 512; // bytes of guest text in a title or app_id
+const MAX_QUEUE: usize = 1 << 20;
+const MAX_FDS: usize = 28; // libwayland's own per-message limit
+const MAX_CLIENTS: usize = 128;
+const MAX_OBJECTS: usize = 65536;
+
+fn allowed(name: &str) -> Option<Iface> {
+    let all: [Iface; 11] = [
+        wl_compositor::WlCompositor::interface(),
+        wl_subcompositor::WlSubcompositor::interface(),
+        wl_shm::WlShm::interface(),
+        wl_output::WlOutput::interface(),
+        wl_seat::WlSeat::interface(),
+        // Clients expect it to exist; see `drop_request` and `drop_event`.
+        wl_data_device_manager::WlDataDeviceManager::interface(),
+        XdgWmBase::interface(),
+        WpViewporter::interface(),
+        WpFractionalScaleManagerV1::interface(),
+        WpCursorShapeManagerV1::interface(),
+        ZxdgDecorationManagerV1::interface(),
+    ];
+    all.into_iter().find(|i| i.name == name)
+}
+
+/// Guest requests that would hand data or drags to other clients.
+fn drop_request(iface: &str, message: &str) -> bool {
+    matches!((iface, message), ("wl_data_device", "set_selection" | "start_drag"))
+}
+
+/// Compositor events that would show another client's data to the guest.
+fn drop_event(iface: &str) -> bool {
+    matches!(iface, "wl_data_device" | "wl_data_offer")
+}
+
+fn u32_at(data: &[u8], at: usize) -> Result<u32> {
+    let bytes = data.get(at..at + 4).ok_or("truncated message")?;
+    Ok(u32::from_ne_bytes(bytes.try_into().unwrap()))
+}
+
+/// Length-prefixed bytes at `at`, and the offset after their padding.
+fn array_at(data: &[u8], at: usize) -> Result<(&[u8], usize)> {
+    let len = u32_at(data, at)? as usize;
+    if len > MAX_MESSAGE {
+        return Err("oversized argument".into());
+    }
+    let end = at + 4 + len.next_multiple_of(4);
+    if end > data.len() {
+        return Err("truncated argument".into());
+    }
+    Ok((&data[at + 4..at + 4 + len], end))
+}
+
+fn string_at(data: &[u8], at: usize) -> Result<(&str, usize)> {
+    let (bytes, end) = array_at(data, at)?;
+    let Some((0, text)) = bytes.split_last() else {
+        return Err("unterminated string".into());
+    };
+    Ok((std::str::from_utf8(text).map_err(|_| "string is not UTF-8")?, end))
+}
+
+fn message(object: u32, opcode: u16, body: &[u8]) -> Vec<u8> {
+    let size = (8 + body.len()) as u32;
+    let mut out = Vec::with_capacity(size as usize);
+    out.extend(object.to_ne_bytes());
+    out.extend((size << 16 | opcode as u32).to_ne_bytes());
+    out.extend(body);
+    out
+}
+
+fn string_message(object: u32, opcode: u16, text: &str) -> Vec<u8> {
+    let len = text.len() + 1;
+    let mut body = (len as u32).to_ne_bytes().to_vec();
+    body.extend(text.as_bytes());
+    body.resize(4 + len.next_multiple_of(4), 0);
+    message(object, opcode, &body)
+}
+
+/// Guest text made safe for a label: no control or direction-changing characters.
+fn clean(text: &str) -> String {
+    let mut out = String::new();
+    for c in text.chars() {
+        let hidden = c.is_control() || matches!(c, '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}');
+        if out.len() + c.len_utf8() > MAX_LABEL {
+            break;
+        }
+        if !hidden {
+            out.push(c);
+        }
+    }
+    out
+}
+
+fn title(qube: &str, text: &str) -> String {
+    format!("[{qube}] {}", clean(text))
+}
+
+fn app_id(qube: &str, text: &str) -> String {
+    format!("cells.{qube}.{}", clean(text))
+}
+
+struct Parsed {
+    size: usize,
+    fds: usize,
+    /// Object created by this message.
+    new: Option<(u32, Iface)>,
+}
+
+/// Walk the arguments of a message with a fixed signature.
+fn parse(desc: &MessageDesc, data: &[u8]) -> Result<Parsed> {
+    let mut parsed = Parsed { size: 8, fds: 0, new: None };
+    for arg in desc.signature {
+        parsed.size = match arg {
+            ArgumentType::Fd => {
+                parsed.fds += 1;
+                parsed.size
+            }
+            ArgumentType::Str(_) | ArgumentType::Array => array_at(data, parsed.size)?.1,
+            ArgumentType::NewId => {
+                let iface = desc.child_interface.ok_or("untyped new object")?;
+                parsed.new = Some((u32_at(data, parsed.size)?, iface));
+                parsed.size + 4
+            }
+            _ => {
+                u32_at(data, parsed.size)?;
+                parsed.size + 4
+            }
+        };
+    }
+    Ok(parsed)
+}
+
+/// ocaml-wayland, used by the guest proxy, ends messages that carry a string with one
+/// extra zero word (seen with set_app_id). Cut it off, so only exact messages go on.
+fn trim(data: &[u8], size: usize) -> Result<Vec<u8>> {
+    let slack = &data[size.min(data.len())..];
+    if slack.len() > 4 || slack.iter().any(|b| *b != 0) {
+        return Err("wrong message size".into());
+    }
+    Ok(message(u32_at(data, 0)?, (u32_at(data, 4)? & 0xffff) as u16, &data[8..size]))
+}
+
+/// Protocol state of one client connection.
+struct Session {
+    qube: String,
+    objects: HashMap<u32, Iface>,
+    globals: HashMap<u32, Iface>,
+}
+
+/// What to forward: complete messages, and how many of the queued fds go along.
+struct Verdict {
+    out: Vec<Vec<u8>>,
+    fds: usize,
+    forward_fds: bool,
+}
+
+impl Session {
+    fn new(qube: &str) -> Self {
+        Session {
+            qube: qube.into(),
+            objects: HashMap::from([(1, wl_display::WlDisplay::interface())]),
+            globals: HashMap::new(),
+        }
+    }
+
+    fn add(&mut self, id: u32, iface: Iface, from_guest: bool) -> Result<()> {
+        if id == 0 || (id < SERVER_IDS) != from_guest {
+            return Err(format!("object id {id} out of range"));
+        }
+        // The guest may reuse an id only after delete_id.
+        if self.objects.insert(id, iface).is_some() && from_guest {
+            return Err(format!("object id {id} already in use"));
+        }
+        if self.objects.len() > MAX_OBJECTS {
+            return Err("too many objects".into());
+        }
+        Ok(())
+    }
+
+    fn request(&mut self, data: &[u8]) -> Result<Verdict> {
+        let (id, opcode) = (u32_at(data, 0)?, (u32_at(data, 4)? & 0xffff) as u16);
+        let iface = *self.objects.get(&id).ok_or(format!("unknown object {id}"))?;
+        let desc = iface.requests.get(opcode as usize).ok_or(format!("{}: bad opcode", iface.name))?;
+
+        if (iface.name, desc.name) == ("wl_registry", "bind") {
+            // bind(name, interface, version, new_id)
+            let global = *self.globals.get(&u32_at(data, 8)?).ok_or("bind to a hidden global")?;
+            let (wanted, at) = string_at(data, 12)?;
+            let version = u32_at(data, at)?;
+            let new = u32_at(data, at + 4)?;
+            if wanted != global.name || version == 0 || version > global.version {
+                return Err("bad bind".into());
+            }
+            let exact = trim(data, at + 8)?;
+            self.add(new, global, true)?;
+            return Ok(Verdict { out: vec![exact], fds: 0, forward_fds: true });
+        }
+
+        let parsed = parse(desc, data)?;
+        let exact = trim(data, parsed.size).map_err(|e| format!("{}.{}: {e}", iface.name, desc.name))?;
+        if let Some((new, child)) = parsed.new {
+            self.add(new, child, true)?;
+        }
+        let mut out = Vec::new();
+        match (iface.name, desc.name) {
+            pair if drop_request(pair.0, pair.1) => {}
+            ("xdg_toplevel", "set_title") => {
+                out.push(string_message(id, opcode, &title(&self.qube, string_at(data, 8)?.0)));
+            }
+            ("xdg_toplevel", "set_app_id") => {
+                out.push(string_message(id, opcode, &app_id(&self.qube, string_at(data, 8)?.0)));
+            }
+            ("xdg_surface", "get_toplevel") => {
+                // Label the window before the guest can map it.
+                let (new, child) = parsed.new.ok_or("get_toplevel without object")?;
+                let op = |name| child.requests.iter().position(|r| r.name == name).unwrap() as u16;
+                out.push(exact);
+                out.push(string_message(new, op("set_title"), &title(&self.qube, "")));
+                out.push(string_message(new, op("set_app_id"), &app_id(&self.qube, "")));
+            }
+            _ => out.push(exact),
+        }
+        Ok(Verdict { forward_fds: !out.is_empty(), out, fds: parsed.fds })
+    }
+
+    fn event(&mut self, data: &[u8]) -> Result<Verdict> {
+        let (id, opcode) = (u32_at(data, 0)?, (u32_at(data, 4)? & 0xffff) as usize);
+        let iface = *self.objects.get(&id).ok_or(format!("event for unknown object {id}"))?;
+        let desc = iface.events.get(opcode).ok_or(format!("{}: bad event", iface.name))?;
+        let parsed = parse(desc, data)?;
+        if parsed.size != data.len() {
+            return Err(format!("{}.{}: wrong message size", iface.name, desc.name));
+        }
+        if let Some((new, child)) = parsed.new {
+            self.add(new, child, false)?;
+        }
+        let mut out = vec![data.to_vec()];
+        match (iface.name, desc.name) {
+            ("wl_display", "delete_id") => {
+                self.objects.remove(&u32_at(data, 8)?);
+            }
+            ("wl_registry", "global") => {
+                let name = u32_at(data, 8)?;
+                let (interface, at) = string_at(data, 12)?;
+                match allowed(interface) {
+                    Some(known) => {
+                        // Never offer a version newer than the tables we decode with.
+                        let version = u32_at(data, at)?.min(known.version);
+                        self.globals.insert(name, known);
+                        let end = out[0].len();
+                        out[0][end - 4..].copy_from_slice(&version.to_ne_bytes());
+                    }
+                    None => out.clear(),
+                }
+            }
+            ("wl_registry", "global_remove") => {
+                // Keep the entry: the guest may still bind it until it sees this.
+                if !self.globals.contains_key(&u32_at(data, 8)?) {
+                    out.clear();
+                }
+            }
+            (name, _) if drop_event(name) => out.clear(),
+            _ => {}
+        }
+        Ok(Verdict { forward_fds: !out.is_empty(), out, fds: parsed.fds })
+    }
+}
+
+/// One direction of a connection: bytes and fds read but not yet forwarded.
+#[derive(Default)]
+struct Pipe {
+    input: Vec<u8>,
+    in_fds: VecDeque<OwnedFd>,
+    output: VecDeque<(Vec<u8>, Vec<OwnedFd>)>,
+    queued: usize,
+}
+
+impl Pipe {
+    /// False at end of stream.
+    fn read(&mut self, from: &UnixStream) -> Result<bool> {
+        let mut buffer = [0u8; 16384];
+        let mut space = [MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(MAX_FDS))];
+        let mut control = RecvAncillaryBuffer::new(&mut space);
+        let flags = RecvFlags::DONTWAIT | RecvFlags::CMSG_CLOEXEC;
+        let received = match recvmsg(from, &mut [IoSliceMut::new(&mut buffer)], &mut control, flags) {
+            Ok(r) => r,
+            Err(rustix::io::Errno::AGAIN | rustix::io::Errno::INTR) => return Ok(true),
+            Err(e) => return Err(e.to_string()),
+        };
+        for item in control.drain() {
+            if let RecvAncillaryMessage::ScmRights(fds) = item {
+                self.in_fds.extend(fds);
+            }
+        }
+        if received.flags.contains(rustix::net::ReturnFlags::CTRUNC) || self.in_fds.len() > 4 * MAX_FDS {
+            return Err("too many file descriptors".into());
+        }
+        self.input.extend(&buffer[..received.bytes]);
+        Ok(received.bytes > 0)
+    }
+
+    fn filter(&mut self, mut judge: impl FnMut(&[u8]) -> Result<Verdict>) -> Result<()> {
+        let mut at = 0;
+        while self.input.len() - at >= 8 {
+            let size = (u32_at(&self.input, at + 4)? >> 16) as usize;
+            if size < 8 || !size.is_multiple_of(4) || size > MAX_MESSAGE {
+                return Err("bad message size".into());
+            }
+            if self.input.len() - at < size {
+                break;
+            }
+            let verdict = judge(&self.input[at..at + size])?;
+            if verdict.fds > self.in_fds.len() {
+                return Err("missing file descriptor".into());
+            }
+            let mut fds: Vec<OwnedFd> = self.in_fds.drain(..verdict.fds).collect();
+            if !verdict.forward_fds {
+                fds.clear();
+            }
+            for bytes in verdict.out {
+                self.queued += bytes.len();
+                self.output.push_back((bytes, std::mem::take(&mut fds)));
+            }
+            at += size;
+        }
+        self.input.drain(..at);
+        Ok(())
+    }
+
+    fn write(&mut self, to: &UnixStream) -> Result<()> {
+        while let Some((bytes, fds)) = self.output.front_mut() {
+            let mut space = [MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(MAX_FDS))];
+            let mut control = SendAncillaryBuffer::new(&mut space);
+            let borrowed: Vec<_> = fds.iter().map(|f| f.as_fd()).collect();
+            if !borrowed.is_empty() && !control.push(SendAncillaryMessage::ScmRights(&borrowed)) {
+                return Err("too many file descriptors".into());
+            }
+            let flags = SendFlags::DONTWAIT | SendFlags::NOSIGNAL;
+            match sendmsg(to, &[IoSlice::new(bytes)], &mut control, flags) {
+                Ok(sent) => {
+                    self.queued -= sent;
+                    if sent == bytes.len() {
+                        self.output.pop_front();
+                    } else {
+                        bytes.drain(..sent);
+                        fds.clear();
+                    }
+                }
+                Err(rustix::io::Errno::AGAIN) => return Ok(()),
+                Err(rustix::io::Errno::INTR) => {}
+                Err(e) => return Err(e.to_string()),
+            }
+        }
+        Ok(())
+    }
+}
+
+fn serve(guest: UnixStream, host: UnixStream, qube: &str) -> Result<()> {
+    let mut session = Session::new(qube);
+    let (mut up, mut down) = (Pipe::default(), Pipe::default());
+    loop {
+        // Stop reading a side while the other one is not draining.
+        let want = |reads: &Pipe, writes: &Pipe| {
+            let mut flags = PollFlags::empty();
+            flags.set(PollFlags::IN, reads.queued < MAX_QUEUE);
+            flags.set(PollFlags::OUT, !writes.output.is_empty());
+            flags
+        };
+        let mut fds = [PollFd::new(&guest, want(&up, &down)), PollFd::new(&host, want(&down, &up))];
+        match poll(&mut fds, None) {
+            Ok(_) => {}
+            Err(rustix::io::Errno::INTR) => continue,
+            Err(e) => return Err(e.to_string()),
+        }
+        let ready = PollFlags::IN | PollFlags::HUP | PollFlags::ERR;
+        let (from_guest, from_host) = (fds[0].revents().intersects(ready), fds[1].revents().intersects(ready));
+        let mut open = true;
+        if from_guest {
+            open &= up.read(&guest)?;
+            up.filter(|m| session.request(m))?;
+        }
+        if from_host {
+            open &= down.read(&host)?;
+            down.filter(|m| session.event(m))?;
+        }
+        up.write(&host)?;
+        down.write(&guest)?;
+        if !open {
+            return Ok(());
+        }
+    }
+}
+
+fn valid_name(name: &str) -> bool {
+    !name.is_empty() && name.len() <= 31 && name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
+fn main() -> io::Result<()> {
+    let args: Vec<String> = env::args().skip(1).collect();
+    let [listen, upstream, qube] = args.as_slice() else {
+        eprintln!("usage: cells-wlproxy LISTEN_SOCKET COMPOSITOR_SOCKET QUBE");
+        exit(2);
+    };
+    if !valid_name(qube) {
+        eprintln!("cells-wlproxy: bad qube name");
+        exit(2);
+    }
+    let _ = fs::remove_file(listen);
+    let listener = UnixListener::bind(listen)?;
+    let clients = std::sync::Arc::new(());
+    for guest in listener.incoming() {
+        let guest = guest?;
+        if std::sync::Arc::strong_count(&clients) > MAX_CLIENTS {
+            eprintln!("cells-wlproxy[{qube}]: too many clients");
+            continue;
+        }
+        let host = UnixStream::connect(upstream)?;
+        let (qube, slot) = (qube.clone(), clients.clone());
+        thread::spawn(move || {
+            let _slot = slot;
+            if let Err(e) = serve(guest, host, &qube) {
+                eprintln!("cells-wlproxy[{qube}]: client closed: {}", clean(&e));
+            }
+        });
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn op(iface: Iface, name: &str) -> u16 {
+        iface.requests.iter().position(|r| r.name == name).unwrap() as u16
+    }
+    fn ev(iface: Iface, name: &str) -> u16 {
+        iface.events.iter().position(|r| r.name == name).unwrap() as u16
+    }
+    fn words(list: &[u32]) -> Vec<u8> {
+        list.iter().flat_map(|w| w.to_ne_bytes()).collect()
+    }
+    fn text(s: &str) -> Vec<u8> {
+        string_message(0, 0, s)[8..].to_vec()
+    }
+    fn global(name: u32, interface: &str, version: u32) -> Vec<u8> {
+        let body = [words(&[name]), text(interface), words(&[version])].concat();
+        message(2, ev(wl_registry::WlRegistry::interface(), "global"), &body)
+    }
+    fn bind(name: u32, interface: &str, version: u32, id: u32) -> Vec<u8> {
+        message(2, 0, &[words(&[name]), text(interface), words(&[version, id])].concat())
+    }
+    fn session() -> Session {
+        let mut s = Session::new("work");
+        let display = wl_display::WlDisplay::interface();
+        s.request(&message(1, op(display, "get_registry"), &words(&[2]))).unwrap();
+        s
+    }
+    /// A session with an xdg_toplevel as object 6; returns what get_toplevel sent.
+    fn toplevel() -> (Session, Vec<Vec<u8>>) {
+        let mut s = session();
+        s.event(&global(1, "wl_compositor", 4)).unwrap();
+        s.event(&global(2, "xdg_wm_base", 3)).unwrap();
+        s.request(&bind(1, "wl_compositor", 4, 3)).unwrap();
+        s.request(&bind(2, "xdg_wm_base", 3, 4)).unwrap();
+        s.request(&message(3, op(s.objects[&3], "create_surface"), &words(&[5]))).unwrap();
+        s.request(&message(4, op(s.objects[&4], "get_xdg_surface"), &words(&[7, 5]))).unwrap();
+        let out = s.request(&message(7, op(s.objects[&7], "get_toplevel"), &words(&[6]))).unwrap().out;
+        (s, out)
+    }
+
+    #[test]
+    fn hides_and_refuses_other_globals() {
+        let mut s = session();
+        for name in ["zwlr_screencopy_manager_v1", "zwp_linux_dmabuf_v1", "xdg_activation_v1", "wl_callback"] {
+            assert!(s.event(&global(9, name, 1)).unwrap().out.is_empty(), "{name}");
+            assert!(s.request(&bind(9, name, 1, 3)).is_err(), "{name}");
+        }
+    }
+
+    #[test]
+    fn bind_must_match_the_advertised_global() {
+        let mut s = session();
+        s.event(&global(1, "wl_shm", 1)).unwrap();
+        assert!(s.request(&bind(1, "zwlr_screencopy_manager_v1", 1, 3)).is_err());
+        assert!(s.request(&bind(1, "wl_shm", 99, 3)).is_err());
+        assert!(s.request(&bind(1, "wl_shm", 1, 3)).is_ok());
+        assert!(s.request(&bind(1, "wl_shm", 1, 3)).is_err(), "id reuse");
+    }
+
+    #[test]
+    fn caps_global_versions() {
+        let out = session().event(&global(1, "wl_compositor", 9999)).unwrap().out;
+        let version = u32_at(&out[0], out[0].len() - 4).unwrap();
+        assert_eq!(version, wl_compositor::WlCompositor::interface().version);
+    }
+
+    #[test]
+    fn labels_windows_that_never_set_a_title() {
+        let (_, out) = toplevel();
+        assert_eq!(out.len(), 3);
+        assert_eq!(string_at(&out[1], 8).unwrap().0, "[work] ");
+        assert_eq!(string_at(&out[2], 8).unwrap().0, "cells.work.");
+    }
+
+    #[test]
+    fn labels_cannot_be_faked() {
+        let (mut s, _) = toplevel();
+        let iface = s.objects[&6];
+        let fake = "[personal] bank\n\u{202e}x";
+        let out = s.request(&string_message(6, op(iface, "set_title"), fake)).unwrap().out;
+        assert_eq!(string_at(&out[0], 8).unwrap().0, "[work] [personal] bankx");
+        let out = s.request(&string_message(6, op(iface, "set_app_id"), "cells.personal.x")).unwrap().out;
+        assert_eq!(string_at(&out[0], 8).unwrap().0, "cells.work.cells.personal.x");
+        let out = s.request(&string_message(6, op(iface, "set_title"), &"é".repeat(1500))).unwrap().out;
+        assert!(out[0].len() < 600);
+    }
+
+    #[test]
+    fn clipboard_does_not_cross() {
+        let mut s = session();
+        s.event(&global(1, "wl_data_device_manager", 3)).unwrap();
+        s.event(&global(2, "wl_seat", 5)).unwrap();
+        s.request(&bind(1, "wl_data_device_manager", 3, 3)).unwrap();
+        s.request(&bind(2, "wl_seat", 5, 4)).unwrap();
+        s.request(&message(3, op(s.objects[&3], "get_data_device"), &words(&[5, 4]))).unwrap();
+        let device = s.objects[&5];
+        assert!(s.request(&message(5, op(device, "set_selection"), &words(&[0, 1]))).unwrap().out.is_empty());
+        let offer = SERVER_IDS + 1;
+        assert!(s.event(&message(5, ev(device, "data_offer"), &words(&[offer]))).unwrap().out.is_empty());
+        let mime = string_message(offer, ev(s.objects[&offer], "offer"), "text/plain");
+        assert!(s.event(&mime).unwrap().out.is_empty());
+        assert!(s.event(&message(5, ev(device, "selection"), &words(&[offer]))).unwrap().out.is_empty());
+    }
+
+    #[test]
+    fn rejects_malformed_messages() {
+        let mut s = session();
+        assert!(s.request(&message(99, 0, &[])).is_err(), "unknown object");
+        assert!(s.request(&message(1, 77, &[])).is_err(), "bad opcode");
+        assert!(s.request(&message(1, 0, &[])).is_err(), "missing argument");
+        assert!(s.request(&message(1, 0, &words(&[3, 4]))).is_err(), "extra argument");
+        assert!(s.request(&message(1, 0, &words(&[3, 0, 0]))).is_err(), "too much slack");
+        assert!(s.request(&message(1, 0, &words(&[SERVER_IDS]))).is_err(), "server id");
+        let (mut s, _) = toplevel();
+        let huge = message(6, op(s.objects[&6], "set_title"), &words(&[u32::MAX, 0]));
+        assert!(s.request(&huge).is_err(), "huge string");
+        let mut pipe = Pipe { input: words(&[1, 4 << 16]), ..Default::default() };
+        assert!(pipe.filter(|_| unreachable!()).is_err(), "size below header");
+    }
+
+    #[test]
+    fn trailing_zero_word_is_removed() {
+        let mut s = session();
+        let sync = op(wl_display::WlDisplay::interface(), "sync");
+        let out = s.request(&message(1, sync, &words(&[3, 0]))).unwrap().out;
+        assert_eq!(out[0], message(1, sync, &words(&[3])));
+    }
+
+    #[test]
+    fn file_descriptors_follow_their_message() {
+        let mut s = session();
+        s.event(&global(1, "wl_shm", 1)).unwrap();
+        s.request(&bind(1, "wl_shm", 1, 3)).unwrap();
+        let create = message(3, op(s.objects[&3], "create_pool"), &words(&[4, 4096]));
+        let mut pipe = Pipe { input: create.clone(), ..Default::default() };
+        assert!(pipe.filter(|m| s.request(m)).is_err(), "fd missing");
+        s.objects.remove(&4);
+        let mut pipe = Pipe { input: create, ..Default::default() };
+        pipe.in_fds.push_back(fs::File::open("/dev/null").unwrap().into());
+        pipe.filter(|m| s.request(m)).unwrap();
+        assert_eq!(pipe.output[0].1.len(), 1);
+        assert!(pipe.in_fds.is_empty());
+    }
+
+    #[test]
+    fn qube_names() {
+        assert!(valid_name("sys-net"));
+        for bad in ["", "a b", "../x", "Work", "a]"] {
+            assert!(!valid_name(bad), "{bad}");
+        }
+    }
+}
