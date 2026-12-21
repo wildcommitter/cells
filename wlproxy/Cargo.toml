@@ -1,0 +1,12 @@
+[package]
+name = "wlproxy"
+version = "0.1.0"
+edition = "2021"
+
+[[bin]]
+name = "cells-wlctx"
+path = "src/main.rs"
+
+[dependencies]
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client", "staging"] }

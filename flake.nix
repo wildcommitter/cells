@@ -1,0 +1,40 @@
+{
+  description = "cells: a compartmentalised desktop on KVM microVMs";
+
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs/23bf3288d87fd6d46b0f2ef6e7050b770839f5d6";
+
+  outputs = { self, nixpkgs }:
+    let
+      system = "x86_64-linux";
+      pkgs = nixpkgs.legacyPackages.${system};
+      wlproxy = pkgs.rustPlatform.buildRustPackage {
+        pname = "wlproxy";
+        version = "0.1.0";
+        src = ./wlproxy;
+        cargoLock.lockFile = ./wlproxy/Cargo.lock;
+        meta.mainProgram = "cells-wlctx";
+      };
+      spike = import ./test/spike-display { inherit nixpkgs pkgs system wlproxy; };
+    in
+    {
+      packages.${system} = {
+        inherit wlproxy;
+        # Throwaway phase-1 spike; not part of the product. See docs/DECISIONS.md.
+        spike-display-vm = spike.vm;
+      };
+
+      apps.${system}.spike-display = {
+        type = "app";
+        program = "${spike.run}/bin/spike-display";
+        meta.description = "Show a crosvm guest window on niri inside a headless QEMU VM";
+      };
+
+      devShells.${system}.default = pkgs.mkShell {
+        packages = with pkgs; [
+          cargo rustc clippy rustfmt
+          crosvm cloud-hypervisor virtiofsd passt
+          mkosi cosign skopeo just jq
+        ];
+      };
+    };
+}
