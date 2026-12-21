@@ -1,0 +1,55 @@
+; Domain for crosvm. secureblue denies user namespaces to every domain outside
+; userns_privileged_domain; crosvm needs them to sandbox its device processes.
+; The exception covers this type only. See docs/DECISIONS.md.
+(type cells_crosvm_t)
+(type cells_crosvm_exec_t)
+(roletype object_r cells_crosvm_exec_t)
+(roletype system_r cells_crosvm_t)
+(roletype unconfined_r cells_crosvm_t)
+(typeattributeset domain (cells_crosvm_t))
+(typeattributeset file_type (cells_crosvm_exec_t))
+(typeattributeset exec_type (cells_crosvm_exec_t))
+(typeattributeset userns_privileged_domain (cells_crosvm_t))
+(filecon "/usr/bin/crosvm" file (system_u object_r cells_crosvm_exec_t ((s0) (s0))))
+
+(allow unconfined_t cells_crosvm_exec_t (file (getattr open read execute map)))
+(allow unconfined_t cells_crosvm_t (process (transition signal sigkill signull getattr)))
+(allow cells_crosvm_t cells_crosvm_exec_t (file (entrypoint getattr open read execute map)))
+(typetransition unconfined_t cells_crosvm_exec_t process cells_crosvm_t)
+
+(allow cells_crosvm_t self (user_namespace (create)))
+(allow cells_crosvm_t self (cap_userns (sys_admin setuid setgid setpcap)))
+
+; Device jails: private mounts, then pivot into /run/cells-empty.
+; Capabilities below exist only inside crosvm's own user namespaces.
+(allow cells_crosvm_t self (cap_userns (net_admin sys_chroot)))
+(allow cells_crosvm_t self (process (setcap setrlimit)))
+(allow cells_crosvm_t cgroup_t (dir (search)))
+(allow cells_crosvm_t device_t (filesystem (getattr remount)))
+(allow cells_crosvm_t fs_t (filesystem (getattr remount unmount)))
+(allow cells_crosvm_t proc_t (filesystem (mount)))
+(allow cells_crosvm_t sysfs_t (filesystem (remount)))
+(allow cells_crosvm_t tmpfs_t (filesystem (mount)))
+(allow cells_crosvm_t root_t (dir (mounton)))
+(allow cells_crosvm_t var_run_t (dir (mounton)))
+(allow cells_crosvm_t tmpfs_t (dir (create mounton setattr)))
+
+; Guest memory (memfd) and device nodes.
+(allow cells_crosvm_t tmpfs_t (file (create map mounton open read setattr write)))
+(allow cells_crosvm_t kvm_device_t (chr_file (getattr ioctl open read write)))
+(allow cells_crosvm_t dma_device_t (chr_file (getattr)))
+
+; Logging to the journal.
+(allow cells_crosvm_t self (unix_dgram_socket (connect create ioctl)))
+(allow cells_crosvm_t devlog_t (lnk_file (read)))
+(allow cells_crosvm_t devlog_t (sock_file (write)))
+(allow cells_crosvm_t init_var_run_t (dir (search)))
+(allow cells_crosvm_t syslogd_var_run_t (dir (search)))
+(allow cells_crosvm_t kernel_t (unix_dgram_socket (sendto)))
+
+; Restricted Wayland socket and logs in the session's runtime directory.
+; TODO(cellsd): give qubes their own runtime directory type and drop user_tmp_t.
+(allow cells_crosvm_t unconfined_t (unix_stream_socket (connectto)))
+(allow cells_crosvm_t user_tmp_t (dir (add_name getattr search write)))
+(allow cells_crosvm_t user_tmp_t (file (create map open write)))
+(allow cells_crosvm_t user_tmp_t (sock_file (write)))

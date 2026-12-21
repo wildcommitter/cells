@@ -1,14 +1,36 @@
+# Build from the repository root: podman build -f host/Containerfile .
+# Fedora packages no crosvm. Same commit and patch as the pinned nixpkgs build in flake.nix.
+FROM quay.io/fedora/fedora:45@sha256:074216df519cc535eb1e659be3c9a3f9286f5d178c87bc28f2e366de364261aa AS build
+RUN dnf -y install --setopt=install_weak_deps=False git patch gcc gcc-c++ make rust cargo clang-devel pkgconf \
+    python3 protobuf-compiler protobuf-devel libcap-devel libdrm-devel libepoxy-devel mesa-libgbm-devel \
+    virglrenderer-devel wayland-devel wayland-protocols-devel
+RUN git init -q /src/crosvm && cd /src/crosvm && \
+    git fetch -q --depth 1 https://chromium.googlesource.com/chromiumos/platform/crosvm b4a952843aea56f36b1cdccea3cc3b92edc078b8 && \
+    git checkout -q FETCH_HEAD && git submodule update -q --init --depth 1
+COPY nix/crosvm-*.patch /src/patches/
+RUN cd /src/crosvm && for p in ../patches/*.patch; do patch -p1 < "$p" || exit 1; done && \
+    CROSVM_USE_SYSTEM_MINIGBM=1 CROSVM_USE_SYSTEM_VIRGLRENDERER=1 \
+    cargo build --locked --release --features virgl_renderer -j 12 && \
+    install -Dm755 target/release/crosvm /out/usr/bin/crosvm
+COPY wlproxy/ /src/wlproxy/
+RUN cd /src/wlproxy && cargo build --locked --release && \
+    install -Dm755 target/release/cells-wlctx /out/usr/bin/cells-wlctx
+
 # secureblue Sway image: the smallest Wayland desktop it ships (it has no niri image).
 # Check its signature before changing the digest; see docs/DECISIONS.md.
 FROM ghcr.io/secureblue/sericea-main-hardened@sha256:ffacfadbc7be9ce9f44beafa5b6ce65a18dcb18d55c6432182cfb3d9eff70c6e
 
-COPY build/ /tmp/build/
-COPY rootfs/ /
+COPY host/build/ /tmp/build/
+COPY host/selinux/ /tmp/selinux/
+COPY host/rootfs/ /
+COPY --from=build /out/ /
 RUN set -eux; \
-    dnf -y install --setopt=install_weak_deps=False niri; \
+    dnf -y install --setopt=install_weak_deps=False niri virglrenderer; \
     for tool in foot swaylock wpctl brightnessctl; do command -v "$tool"; done; \
+    crosvm version; ldd /usr/bin/crosvm /usr/bin/cells-wlctx | { ! grep 'not found'; }; \
     niri validate --config /etc/niri/config.kdl; \
     /tmp/build/allow-nested-kvm.sh; \
+    semodule -N -X 300 -i /tmp/selinux/cells_crosvm.cil; \
     dnf clean all; \
-    rm -rf /tmp/build /var/log/dnf5.log* /var/lib/dnf /var/cache/libdnf5
+    rm -rf /tmp/build /tmp/selinux /var/log/dnf5.log* /var/lib/dnf /var/cache/libdnf5
 RUN bootc container lint

@@ -8,7 +8,11 @@
       system = "x86_64-linux";
       pkgs = nixpkgs.legacyPackages.${system};
       crosvm = pkgs.crosvm.overrideAttrs (old: {
-        patches = (old.patches or [ ]) ++ [ ./nix/crosvm-no-host-window.patch ];
+        patches = (old.patches or [ ]) ++ [
+          ./nix/crosvm-no-host-window.patch
+          ./nix/crosvm-no-virtio-wl.patch
+          ./nix/crosvm-allow-getrandom.patch
+        ];
       });
       wlproxy = pkgs.rustPlatform.buildRustPackage {
         pname = "wlproxy";
@@ -24,6 +28,7 @@
         inherit wlproxy crosvm;
         # Throwaway phase-1 spike; not part of the product. See docs/DECISIONS.md.
         spike-display-vm = spike.vm;
+        spike-guest = spike.guest;
       };
 
       apps.${system}.spike-display = {

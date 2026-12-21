@@ -132,6 +132,12 @@ let
 in
 {
   inherit vm;
+  # Guest files for test/host-boot.
+  guest = pkgs.linkFarm "spike-guest" [
+    { name = "bzImage"; path = "${kernel}/bzImage"; }
+    { name = "initrd"; path = "${initrd}/initrd"; }
+    { name = "store.img"; path = store; }
+  ];
   run = pkgs.writeShellScriptBin "spike-display" ''
     set -eu
     export SPIKE_OUT="''${1:?usage: spike-display OUTPUT_DIR}"

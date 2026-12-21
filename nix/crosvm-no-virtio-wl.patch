@@ -1,0 +1,34 @@
+--- a/src/crosvm/sys/linux.rs	2026-12-21 15:44:40.747006081 +0100
++++ b/src/crosvm/sys/linux.rs	2026-12-21 15:44:40.785160825 +0100
+@@ -239,29 +239,8 @@
+     #[cfg(any(feature = "gpu", feature = "video-decoder", feature = "video-encoder"))]
+     let mut resource_bridges = Vec::<Tube>::new();
+ 
+-    if !cfg.wayland_socket_paths.is_empty() {
+-        #[cfg_attr(not(feature = "gpu"), allow(unused_mut))]
+-        let mut wl_resource_bridge = None::<Tube>;
+-
+-        #[cfg(feature = "gpu")]
+-        {
+-            if cfg.gpu_parameters.is_some() {
+-                let (wl_socket, gpu_socket) = Tube::pair().context("failed to create tube")?;
+-                resource_bridges.push(gpu_socket);
+-                wl_resource_bridge = Some(wl_socket);
+-            }
+-        }
+-
+-        devs.push((
+-            "wayland",
+-            create_wayland_device(
+-                cfg.protection_type,
+-                cfg.jail_config.as_ref(),
+-                &cfg.wayland_socket_paths,
+-                wl_resource_bridge,
+-            )?,
+-        ));
+-    }
++    // cells: no legacy virtio-wl device. Guests reach the compositor only through
++    // virtio-gpu cross-domain, so there is one path to filter.
+ 
+     #[cfg(all(feature = "media", feature = "video-decoder"))]
+     let media_adapter_cfg = cfg

@@ -1,0 +1,8 @@
+[Unit]
+Description=cells host boot test: export results and power off
+After=multi-user.target
+[Service]
+Type=oneshot
+ExecStart=/usr/share/cells-test/export.sh
+[Install]
+WantedBy=graphical.target

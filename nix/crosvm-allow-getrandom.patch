@@ -1,0 +1,67 @@
+diff --color -ur a/jail/seccomp/x86_64/battery.policy b/jail/seccomp/x86_64/battery.policy
+--- a/jail/seccomp/x86_64/battery.policy	2026-12-21 15:47:20.656831618 +0100
++++ b/jail/seccomp/x86_64/battery.policy	2026-12-21 15:47:20.696013255 +0100
+@@ -9,7 +9,6 @@
+ connect: 1
+ getegid: 1
+ geteuid: 1
+-getrandom: 1
+ getresgid: 1
+ getresuid: 1
+ getsockname: 1
+diff --color -ur a/jail/seccomp/x86_64/common_device.policy b/jail/seccomp/x86_64/common_device.policy
+--- a/jail/seccomp/x86_64/common_device.policy	2026-12-21 15:47:20.656918518 +0100
++++ b/jail/seccomp/x86_64/common_device.policy	2026-12-21 15:47:20.695967229 +0100
+@@ -28,6 +28,8 @@
+ futex: 1
+ getcwd: 1
+ getpid: 1
++# hardened_malloc, preloaded on secureblue, reseeds its random generator.
++getrandom: 1
+ gettid: 1
+ gettimeofday: 1
+ io_uring_setup: 1
+diff --color -ur a/jail/seccomp/x86_64/fs_device.policy b/jail/seccomp/x86_64/fs_device.policy
+--- a/jail/seccomp/x86_64/fs_device.policy	2026-12-21 15:47:20.658679741 +0100
++++ b/jail/seccomp/x86_64/fs_device.policy	2026-12-21 15:47:20.695945135 +0100
+@@ -25,7 +25,6 @@
+ getdents64: 1
+ getegid: 1
+ geteuid: 1
+-getrandom: 1
+ getresuid: 1
+ # Use constants for verity ioctls since minijail doesn't understand them yet.
+ # 0x40806685 = FS_IOC_ENABLE_VERITY
+diff --color -ur a/jail/seccomp/x86_64/rng_device.policy b/jail/seccomp/x86_64/rng_device.policy
+--- a/jail/seccomp/x86_64/rng_device.policy	2026-12-21 15:47:20.658918977 +0100
++++ b/jail/seccomp/x86_64/rng_device.policy	2026-12-21 15:47:20.695801761 +0100
+@@ -4,7 +4,6 @@
+ 
+ @include /usr/share/policy/crosvm/common_device.policy
+ 
+-getrandom: 1
+ open: return ENOENT
+ openat: return ENOENT
+ prctl: arg0 == PR_SET_NAME
+diff --color -ur a/jail/seccomp/x86_64/vtpm_proxy_device.policy b/jail/seccomp/x86_64/vtpm_proxy_device.policy
+--- a/jail/seccomp/x86_64/vtpm_proxy_device.policy	2026-12-21 15:47:20.659243432 +0100
++++ b/jail/seccomp/x86_64/vtpm_proxy_device.policy	2026-12-21 15:47:20.695608007 +0100
+@@ -9,7 +9,6 @@
+ connect: 1
+ getegid: 1
+ geteuid: 1
+-getrandom: 1
+ getresgid: 1
+ getresuid: 1
+ getsockname: 1
+diff --color -ur a/jail/seccomp/x86_64/xhci_device.policy b/jail/seccomp/x86_64/xhci_device.policy
+--- a/jail/seccomp/x86_64/xhci_device.policy	2026-12-21 15:47:20.659283720 +0100
++++ b/jail/seccomp/x86_64/xhci_device.policy	2026-12-21 15:47:20.695577302 +0100
+@@ -44,7 +44,6 @@
+ ioctl: arg1 == 0xc0185500 || arg1 == 0x41045508 || arg1 == 0x8004550f || arg1 == 0x4008550d || arg1 == 0x8004551a || arg1 == 0x550b || arg1 == 0x80045510 || arg1 == 0x80045515 || arg1 == 0x8038550a || arg1 == 0x5514 || arg1 == 0x80045505 || arg1 == 0x8108551b || arg1 == 0x40085511 || arg1 == 0x80185520 || arg1 == 0x551f || arg1 == 0x8008551c || arg1 == 0x8008551d || arg1 == 0x80085504 || arg1 == 0x80044801 || arg1 == 0x90044802
+ fstat: 1
+ newfstatat: 1
+-getrandom: 1
+ getdents: 1
+ getdents64: 1
+ prctl: arg0 == PR_SET_NAME
