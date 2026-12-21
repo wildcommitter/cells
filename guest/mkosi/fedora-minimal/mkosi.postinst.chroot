@@ -1,0 +1,3 @@
+#!/bin/sh
+# Qubes are configured by the host: never stop at interactive first-boot questions.
+systemctl mask systemd-firstboot.service

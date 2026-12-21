@@ -53,3 +53,11 @@
 (allow cells_crosvm_t user_tmp_t (dir (add_name getattr search write)))
 (allow cells_crosvm_t user_tmp_t (file (create map open write)))
 (allow cells_crosvm_t user_tmp_t (sock_file (write)))
+
+; Qube disks.
+(type cells_var_lib_t)
+(roletype object_r cells_var_lib_t)
+(typeattributeset file_type (cells_var_lib_t))
+(filecon "/var/lib/cells(/.*)?" any (system_u object_r cells_var_lib_t ((s0) (s0))))
+(allow cells_crosvm_t cells_var_lib_t (dir (search getattr)))
+(allow cells_crosvm_t cells_var_lib_t (file (open read write getattr lock ioctl)))

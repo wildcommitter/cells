@@ -1,0 +1,3 @@
+#!/bin/sh
+# Placeholder until cellsd can start programs in a qube.
+exec foot --title=terminal

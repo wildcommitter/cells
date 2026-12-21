@@ -9,11 +9,15 @@ run_qube() {
   local dir=$XDG_RUNTIME_DIR
   /usr/bin/cells-wlproxy "$dir/cells-$1" "$dir/cells-$1.up" "$1" 2> /tmp/out/wlproxy-$1.log &
   for _ in $(seq 50); do [ -S "$dir/cells-$1" ] && break; sleep 0.1; done
+  if [ "$1" = work ]; then # the real template on the cells guest kernel
+    guest=(--block path=/var/lib/cells/work.img -p "console=ttyS0 root=/dev/vda1 rw panic=-1" $T/cells-kernel)
+  else # the spike guest, which lies about its name
+    guest=(--block path=$T/store.img,ro=true --initrd $T/initrd -p "console=ttyS0 rdinit=/init panic=-1" $T/bzImage)
+  fi
   exec /usr/bin/crosvm run $(cat /usr/share/cells-test/crosvm-args) --pivot-root /run/cells-empty \
     --nested mode=$2 --cpus 2 --mem 1024 --gpu=backend=virglrenderer,context-types=cross-domain \
-    --wayland-sock "$dir/cells-$1" --block path=$T/store.img,ro=true \
-    --serial type=file,path=/tmp/out/l2-$1.log,hardware=serial,num=1,console=true \
-    --initrd $T/initrd -p "console=ttyS0 rdinit=/init panic=-1" $T/bzImage
+    --wayland-sock "$dir/cells-$1" \
+    --serial type=file,path=/tmp/out/l2-$1.log,hardware=serial,num=1,console=true "${guest[@]}"
 }
 export -f run_qube; export T
 start() { /usr/bin/cells-wlctx "$XDG_RUNTIME_DIR/cells-$1.up" "$1" bash -c 'run_qube "$@"' _ "$1" "$2" > /tmp/out/crosvm-$1.log 2>&1 & }

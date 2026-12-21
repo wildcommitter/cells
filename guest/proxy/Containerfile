@@ -1,0 +1,14 @@
+# Guest-side Wayland proxy for Fedora templates. Fedora does not package it.
+# The source is pinned by commit; the opam repository commit pins every dependency by checksum.
+FROM quay.io/fedora/fedora:45@sha256:074216df519cc535eb1e659be3c9a3f9286f5d178c87bc28f2e366de364261aa AS build
+RUN dnf -y install --setopt=install_weak_deps=False opam ocaml ocaml-compiler-libs ocaml-dune git gcc make m4 patch bzip2 unzip diffutils libdrm-devel pkgconf-pkg-config
+ENV OPAMROOTISOK=1 OPAMYES=1 OPAMCOLOR=never
+RUN opam init --bare --disable-sandboxing --no-setup git+https://github.com/ocaml/opam-repository#aa36e68ed9ef8ee5fa71f58ccd917f8750433273 && \
+    opam switch create cells --packages=ocaml-system
+RUN git init -q /src && cd /src && git fetch -q --depth 1 https://github.com/talex5/wayland-proxy-virtwl aa515e518a9e0de117d3b77b7e9db91aea7dcfbc && \
+    git checkout -q FETCH_HEAD && rm -rf ocaml-wayland && opam install --switch=cells --require-checksums --deps-only ./wayland-proxy-virtwl.opam
+RUN cd /src && opam exec --switch=cells -- dune build --release src/main.exe && \
+    install -Dm755 _build/default/src/main.exe /out/usr/bin/wayland-proxy-virtwl && \
+    opam list --switch=cells --installed --columns=name,version --short > /out/packages.txt
+FROM scratch
+COPY --from=build /out/ /

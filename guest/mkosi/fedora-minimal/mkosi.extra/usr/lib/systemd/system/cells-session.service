@@ -1,0 +1,17 @@
+[Unit]
+Description=Qube session: Wayland proxy and the first program
+After=systemd-user-sessions.service systemd-tmpfiles-setup.service dev-dri-renderD128.device
+Wants=dev-dri-renderD128.device
+
+[Service]
+User=user
+PAMName=login
+RuntimeDirectory=cells
+Environment=XDG_SESSION_TYPE=wayland WAYLAND_DISPLAY=wayland-cells
+WorkingDirectory=~
+ExecStart=/usr/bin/wayland-proxy-virtwl --virtio-gpu --wayland-display=wayland-cells -- /usr/lib/cells/first-program
+StandardOutput=journal+console
+StandardError=journal+console
+
+[Install]
+WantedBy=multi-user.target

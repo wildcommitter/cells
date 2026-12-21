@@ -26,6 +26,7 @@
     {
       packages.${system} = {
         inherit wlproxy crosvm;
+        guest-kernel = import ./guest/kernel { inherit pkgs; };
         # Throwaway phase-1 spike; not part of the product. See docs/DECISIONS.md.
         spike-display-vm = spike.vm;
         spike-guest = spike.guest;

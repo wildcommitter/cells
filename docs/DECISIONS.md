@@ -60,3 +60,22 @@ tables and disconnects a client on anything unknown or malformed. Tested in seco
   until the clipboard service exists.
 - Not done: its own user, seccomp filter and SELinux domain. It runs as the session user for now.
 - Popups and subsurfaces carry no label of their own.
+
+## Guest kernel: own config on the latest stable kernel
+`guest/kernel`, built by the flake: allnoconfig plus the options in `config`, 5.5 MB, no modules, no initrd. The build
+fails if a requested option does not stick. No nftables yet, which sys-firewall will need.
+
+## Fedora template: mkosi, `guest/build.sh fedora-minimal OUT`
+Fedora 45, about 213 MB used of a 1 GB disk image. Packages are checked against the Fedora 45 key stored in the
+template. Boots in 1.7 s in plain QEMU; on the host image its window and the test guest's are both up after 6 s.
+
+- wayland-proxy-virtwl is not packaged in Fedora: `guest/proxy/Containerfile` builds it from a pinned commit, with
+  dependencies pinned by an opam repository commit and its checksums.
+- Package versions are not pinned: a rebuild takes current Fedora 45 updates.
+- Known gaps: no Compose files, so dead keys do not work; the root image is used directly, not as a reflink copy.
+
+## Phase 1 status (2026-12-21)
+Passes in QEMU on the real host image, with SELinux and seccomp enforcing: a Fedora qube and a second guest that lies
+about its name both open correctly labelled windows on niri. The nested check ran with the spike guest: hidden with
+nesting off, visible with it on. Owed from phase 1: cells-wlproxy and crosvm's main process need their own users and
+confinement (planned with cellsd), and the bootc install path is untested (phase 4).

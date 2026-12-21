@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # Boot the host image's root filesystem in headless QEMU with its own kernel arguments.
 # Tests SELinux, KVM and the session. It does not test bootc install, UEFI or the ISO.
-# Usage: [SECCOMP_DIR=crosvm/jail/seccomp/x86_64] run.sh WORK_DIR GUEST_DIR [PERMISSIVE]
+# Usage: [SECCOMP_DIR=crosvm/jail/seccomp/x86_64] run.sh WORK_DIR GUEST_DIR KERNEL_DIR TEMPLATE.raw [PERMISSIVE]
 # PERMISSIVE=1 only logs what SELinux and seccomp would block for crosvm; it needs SECCOMP_DIR.
 # (rootless; writes only to WORK_DIR and podman storage)
 set -euo pipefail
-here=$(dirname "$(realpath "$0")"); work=$(realpath -m "$1"); guest=$(realpath "$2"); permissive=${3:-0}
+here=$(dirname "$(realpath "$0")"); work=$(realpath -m "$1"); guest=$(realpath "$2"); kernel=$(realpath "$3") template=$(realpath "$4") permissive=${5:-0}
 mkdir -p "$work/ctx/guest" "$work/out"
 cp "$here"/{Containerfile,cells-test.service,export.sh,label.sh,probe.sh} "$work/ctx/"; chmod +x "$work"/ctx/*.sh
-cp -Lf "$guest"/{bzImage,initrd,store.img} "$work/ctx/guest/"; chmod -R u+w "$work/ctx"
+cp -Lf "$guest"/{bzImage,initrd,store.img} "$work/ctx/guest/"; cp -Lf "$kernel/bzImage" "$work/ctx/guest/cells-kernel"; cp -Lf --reflink=auto "$template" "$work/ctx/guest/fedora.raw"; chmod -R u+w "$work/ctx"
 rm -rf "$work/ctx/seccomp"; [ "$permissive" = 0 ] || cp -r "$SECCOMP_DIR" "$work/ctx/seccomp"
 podman build -q --build-arg PERMISSIVE="$permissive" -t localhost/cells-host-test "$work/ctx"
 rm -f "$work/root.img"; truncate -s 20G "$work/root.img"
