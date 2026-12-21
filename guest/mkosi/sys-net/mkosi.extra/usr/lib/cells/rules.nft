@@ -1,0 +1,19 @@
+flush ruleset
+table inet cells {
+  chain input {
+    type filter hook input priority filter; policy drop;
+    iifname "lo" accept
+    ct state established,related accept
+    # Only sys-firewall talks to sys-net, and only for DNS.
+    iifname "down0" ip saddr 10.137.0.2 meta l4proto { tcp, udp } th dport 53 accept
+  }
+  chain forward {
+    type filter hook forward priority filter; policy drop;
+    iifname "down0" oifname != "down0" ip saddr 10.137.0.2 accept
+    oifname "down0" ct state established,related accept
+  }
+  chain postrouting {
+    type nat hook postrouting priority srcnat;
+    oifname != { "down0", "lo" } masquerade
+  }
+}

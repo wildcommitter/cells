@@ -1,7 +1,8 @@
 # fragments: extra config files for a qube with more needs than an app qube.
 { pkgs, name ? "app", fragments ? [ ] }:
 let
-  parts = [ ./config ] ++ fragments;
+  # "${p}" copies each file into the store; toString would not.
+  parts = pkgs.lib.concatMapStringsSep " " (p: "${p}") ([ ./config ] ++ fragments);
   base = pkgs.linuxPackages_latest.kernel;
   configfile = pkgs.stdenv.mkDerivation {
     name = "cells-guest-kernel-config-${name}-${base.version}";
@@ -10,7 +11,7 @@ let
     buildPhase = ''
       patchShebangs scripts
       make ARCH=x86_64 allnoconfig
-      ./scripts/kconfig/merge_config.sh -m .config ${toString parts}
+      ./scripts/kconfig/merge_config.sh -m .config ${parts}
       make ARCH=x86_64 olddefconfig
       bad=0
       while read -r line; do
@@ -18,7 +19,7 @@ let
           CONFIG_*) grep -qxF -- "$line" .config || { echo "did not stick: $line"; bad=1; } ;;
           "# CONFIG_"*" is not set") o=''${line#\# }; ! grep -q "^''${o%% *}=" .config || { echo "still set: $line"; bad=1; } ;;
         esac
-      done < <(cat ${toString parts})
+      done < <(cat ${parts})
       [ $bad = 0 ]
     '';
     installPhase = "cp .config $out";

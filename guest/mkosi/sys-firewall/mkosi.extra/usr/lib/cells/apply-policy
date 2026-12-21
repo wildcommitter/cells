@@ -1,0 +1,4 @@
+#!/bin/bash
+# stdin: rules for chain forward, one per line. Applied all together or not at all.
+{ echo 'flush chain inet qubes forward'; while read -r rule; do [ -n "$rule" ] && echo "add rule inet qubes forward $rule"; done; } > /run/cells-policy.nft
+if /usr/sbin/nft -f /run/cells-policy.nft; then echo ok; else echo failed; fi

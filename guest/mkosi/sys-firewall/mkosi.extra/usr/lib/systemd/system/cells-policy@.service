@@ -1,0 +1,9 @@
+[Unit]
+Description=Apply per-qube firewall rules
+After=cells-nft.service
+[Service]
+ExecStart=/usr/lib/cells/apply-policy
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+RuntimeMaxSec=10

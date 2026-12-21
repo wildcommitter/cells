@@ -1,0 +1,12 @@
+[Unit]
+Description=Firewall rules, before any interface comes up
+DefaultDependencies=no
+Before=network-pre.target systemd-networkd.service
+Wants=network-pre.target
+After=local-fs.target
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /usr/lib/cells/rules.nft
+[Install]
+RequiredBy=systemd-networkd.service

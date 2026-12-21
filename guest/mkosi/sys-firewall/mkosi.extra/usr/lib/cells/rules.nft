@@ -1,0 +1,30 @@
+flush ruleset
+table inet cells {
+  chain input {
+    type filter hook input priority filter; policy drop;
+    iifname "lo" accept
+    ct state established,related accept
+    iifname "down0" icmp type echo-request limit rate 10/second accept
+  }
+  chain forward {
+    type filter hook forward priority filter; policy drop;
+    # DNS that qubes send to their gateway goes to sys-net; nothing else may reach qube networks.
+    iifname "down0" oifname "up0" ct status dnat accept
+    ip daddr 10.137.0.0/16 iifname "down0" drop
+    iifname "down0" oifname "up0" ip saddr 10.137.1.0/24 accept
+    iifname "up0" oifname "down0" ct state established,related accept
+  }
+  chain prerouting {
+    type nat hook prerouting priority dstnat;
+    iifname "down0" ip daddr 10.137.1.1 meta l4proto { tcp, udp } th dport 53 dnat ip to 10.137.0.1
+  }
+  chain postrouting {
+    type nat hook postrouting priority srcnat;
+    oifname "up0" masquerade
+  }
+}
+# Per-qube rules, replaced as a whole by the host. A drop here is final and also cuts
+# connections that are already open, because it runs before the table above.
+table inet qubes {
+  chain forward { type filter hook forward priority filter - 10; policy accept; }
+}

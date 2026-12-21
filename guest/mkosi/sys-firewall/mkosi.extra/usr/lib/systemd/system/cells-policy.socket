@@ -1,0 +1,8 @@
+[Unit]
+Description=Per-qube firewall rules from the host, over vsock
+[Socket]
+ListenStream=vsock::5000
+Accept=yes
+MaxConnections=1
+[Install]
+WantedBy=sockets.target

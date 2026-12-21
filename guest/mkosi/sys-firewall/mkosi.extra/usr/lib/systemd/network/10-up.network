@@ -1,0 +1,7 @@
+[Match]
+MACAddress=02:ce:11:00:00:02
+[Network]
+Address=10.137.0.2/24
+Gateway=10.137.0.1
+LinkLocalAddressing=no
+IPv6AcceptRA=no
