@@ -1,7 +1,8 @@
 [Unit]
 Description=cells: qube lifecycle and calls between qubes
 Requires=cells-net.service
-After=cells-net.service systemd-tmpfiles-setup.service
+After=cells-net.service cells-firstboot.service
+Wants=cells-firstboot.service systemd-tmpfiles-setup.service
 [Service]
 ExecStart=/usr/bin/cellsd
 Restart=on-failure

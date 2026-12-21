@@ -174,3 +174,13 @@ resizing private volumes, the remaining cellctl verbs (create, clone, set-netvm,
   --wait-for-browser`, so the disposable lives exactly as long as the window.
 - Tested on the host image: a Debian qube shows a window, and a link opens in Firefox in a disposable that ends when the
   window closes. Firefox and the other programs are not otherwise tested.
+
+## Templates ship inside the host image
+The host has no network, so it cannot pull templates at first boot without going through sys-net. They are in
+`/usr/share/cells/templates` as zstd images (about 1.3 GB), with the guest kernels in `/usr/lib/cells/kernels`.
+`host/build.sh` builds kernels, templates and the image. The image is 9.3 GB uncompressed.
+
+`cells-firstboot.service` (on every boot, quick when there is nothing to do): a Btrfs subvolume for `/var/lib/cells` if
+/var is Btrfs and the directory is empty, templates unpacked when missing or older than the image's, and the standard
+qubes `work` and `default-dvm` on the very first boot only, never over existing definitions. Tested on the ext4 test
+disk; the Btrfs path is not tested yet.

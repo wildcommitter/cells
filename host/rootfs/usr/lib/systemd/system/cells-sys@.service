@@ -1,7 +1,8 @@
 [Unit]
 Description=Network qube %i
 Requires=cells-net.service
-After=cells-net.service systemd-udev-settle.service
+Wants=cells-firstboot.service
+After=cells-net.service cells-firstboot.service systemd-udev-settle.service
 [Service]
 User=cells
 Group=cells

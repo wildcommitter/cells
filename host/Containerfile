@@ -1,4 +1,4 @@
-# Build from the repository root: podman build -f host/Containerfile .
+# Build with host/build.sh, which makes the kernels and templates first.
 # Fedora packages no crosvm. Same commit and patch as the pinned nixpkgs build in flake.nix.
 FROM quay.io/fedora/fedora:45@sha256:074216df519cc535eb1e659be3c9a3f9286f5d178c87bc28f2e366de364261aa AS build
 RUN dnf -y install --setopt=install_weak_deps=False git patch gcc gcc-c++ make rust cargo clang-devel pkgconf \
@@ -30,6 +30,9 @@ FROM ghcr.io/secureblue/sericea-main-hardened@sha256:ffacfadbc7be9ce9f44beafa5b6
 COPY host/build/ /tmp/build/
 COPY host/selinux/ /tmp/selinux/
 COPY host/rootfs/ /
+# Kernels and compressed templates, made by host/build.sh. The host has no network, so they come with the image.
+COPY --from=guests kernels/ /usr/lib/cells/kernels/
+COPY --from=guests templates/ /usr/share/cells/templates/
 COPY --from=build /out/ /
 RUN set -eux; \
     dnf -y install --setopt=install_weak_deps=False niri virglrenderer; \
@@ -38,7 +41,7 @@ RUN set -eux; \
     niri validate --config /etc/niri/config.kdl; \
     /tmp/build/allow-nested-kvm.sh; \
     semodule -N -X 300 -i /tmp/selinux/cells_crosvm.cil; \
-    systemctl enable cellsd.service cells-net.service cells-sys@sys-net.service cells-sys@sys-firewall.service; \
+    systemctl enable cells-firstboot.service cellsd.service cells-net.service cells-sys@sys-net.service cells-sys@sys-firewall.service; \
     systemctl mask NetworkManager.service NetworkManager-dispatcher.service NetworkManager-wait-online.service; \
     dnf clean all; \
     rm -rf /tmp/build /tmp/selinux /var/log/dnf5.log* /var/lib/dnf /var/cache/libdnf5

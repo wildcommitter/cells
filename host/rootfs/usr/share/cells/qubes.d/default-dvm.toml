@@ -1,0 +1,5 @@
+id = 30
+template = "fedora-dvm"
+label = "red"
+network = true
+disposable_template = true

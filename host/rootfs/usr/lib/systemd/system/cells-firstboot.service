@@ -1,0 +1,11 @@
+[Unit]
+Description=cells: storage, templates and standard qubes
+After=local-fs.target systemd-tmpfiles-setup.service
+Before=cellsd.service cells-sys@sys-net.service cells-sys@sys-firewall.service
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# Also after image updates, for new templates. Quick when there is nothing to do.
+ExecStart=/usr/libexec/cells/firstboot
+[Install]
+WantedBy=multi-user.target

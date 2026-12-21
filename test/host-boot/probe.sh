@@ -6,6 +6,8 @@ run() { timeout 45 cellctl run "$@" 2>&1; }
 state() { cellctl list | awk -v n="$1" '$1 == n {print $2}'; }
 app() { niri msg --json windows | jq -r --arg q "$1" '.[] | select(.app_id | startswith("cells.\($q).")) | "\(.title)|\(.app_id)"'; }
 bar() { niri msg --json layers | jq -r '.[].namespace' | grep -c swaynag; }
+is "first boot unpacked the templates" "$(ls /var/lib/cells/templates | tr '\n' ' ')" "debian-minimal.raw fedora-dvm.raw fedora-minimal.raw fedora-work.raw sys-firewall.raw sys-net.raw "
+is "and defined the standard qubes, keeping the test's own work" "$(ls /etc/cells/qubes.d | grep -c default-dvm) $(grep -c fedora-work /etc/cells/qubes.d/work.toml)" "1 1"
 is "programs cannot make user namespaces" "$(unshare -U true 2>&1 && echo yes || echo no)" "*no"
 for _ in $(seq 100); do cellctl list > /dev/null 2>&1 && break; sleep 0.1; done
 s=$(date +%s%N); is "a command runs in work, which starts by itself" "$(run work 'uname -n; id -un')" $'work\nuser'

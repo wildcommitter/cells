@@ -1,0 +1,40 @@
+#!/usr/bin/bash
+# First boot: storage for qubes, the templates from the image, and the standard qubes.
+# Safe to run again: every step checks whether it is done. Never touches what the owner changed.
+set -euo pipefail
+shipped=/usr/share/cells/templates
+log() { echo "cells firstboot: $*"; }
+
+# A subvolume of its own on Btrfs, so snapshots of / leave the qubes alone.
+if [ ! -e /var/lib/cells/.cells-storage ]; then
+  if [ "$(stat -f -c %T /var)" = btrfs ] && ! btrfs subvolume show /var/lib/cells > /dev/null 2>&1; then
+    [ -d /var/lib/cells ] && [ -n "$(ls -A /var/lib/cells)" ] && { log "/var/lib/cells exists and is not empty, leaving it"; } || {
+      rmdir /var/lib/cells 2> /dev/null || true
+      btrfs subvolume create /var/lib/cells
+      log "made the Btrfs subvolume /var/lib/cells"
+    }
+  fi
+  systemd-tmpfiles --create --prefix=/var/lib/cells
+  touch /var/lib/cells/.cells-storage
+fi
+
+# Templates: copied when missing or when the image brings a newer one.
+for packed in "$shipped"/*.raw.zst; do
+  name=$(basename "$packed" .raw.zst); target=/var/lib/cells/templates/$name.raw
+  if [ ! -e "$target" ] || [ "$packed" -nt "$target" ]; then
+    zstd -q -d --sparse -f "$packed" -o "$target.new"
+    touch -r "$packed" "$target.new"; mv -f "$target.new" "$target"
+    log "template $name ready"
+  fi
+done
+restorecon -R /var/lib/cells
+
+# Standard qubes, only on the very first boot.
+if [ ! -e /var/lib/cells/.cells-qubes ]; then
+  defaults=/usr/share/cells/qubes.d
+  for file in "$defaults"/*.toml; do
+    [ -e "/etc/cells/qubes.d/${file##*/}" ] || cp "$file" /etc/cells/qubes.d/
+  done
+  touch /var/lib/cells/.cells-qubes
+  log "standard qubes defined: $(ls /etc/cells/qubes.d | tr '\n' ' ')"
+fi
