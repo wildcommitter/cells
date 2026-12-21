@@ -1,0 +1,24 @@
+#!/bin/bash
+# Open a file or web address and return only when the program has closed: the disposable ends then.
+# xdg-open would return at once, so this starts the default application itself.
+set -u
+target=$1
+if [[ $target =~ ^https?:// ]]; then type=x-scheme-handler/${target%%:*}; else type=$(xdg-mime query filetype "$target" 2>/dev/null); fi
+app=$(xdg-mime query default "$type" 2>/dev/null)
+desktop=$(for d in ~/.local/share/applications /usr/local/share/applications /usr/share/applications; do [ -f "$d/$app" ] && echo "$d/$app" && break; done)
+if [ -n "$app" ] && [ -n "$desktop" ]; then
+  exec_line=$(sed -n 's/^Exec=//p' "$desktop" | head -1)
+  read -r -a words <<< "$exec_line"
+  args=()
+  for w in "${words[@]}"; do
+    case $w in
+      %[fFuU]) args+=("$target") ;;
+      %?) ;; # other field codes carry nothing we need
+      *) args+=("$w") ;;
+    esac
+  done
+  # Browsers hand the address to a running copy and exit; a disposable has none, and this keeps it waiting.
+  [[ ${args[0]##*/} == firefox ]] && args=("${args[0]}" --new-instance --wait-for-browser "${args[@]:1}")
+  exec "${args[@]}"
+fi
+exec foot --title="${target##*/}" less -- "$target"

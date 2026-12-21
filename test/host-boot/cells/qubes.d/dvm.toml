@@ -1,4 +1,4 @@
 id = 14
-template = "fedora-minimal"
+template = "fedora-dvm"
 label = "orange"
 disposable_template = true

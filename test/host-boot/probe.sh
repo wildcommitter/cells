@@ -45,11 +45,20 @@ focus personal; is "only once" "$(cellctl paste 2>&1)" "*nothing was copied*"
 # Open in a disposable: the viewer's window belongs to the disposable, and closing it ends the disposable.
 run work 'printf "line one\n" > note.txt; setsid cells-agent open note.txt > open.log 2>&1 &'
 for _ in $(seq 100); do [ -n "$(app 'disp[0-9]+')" ] && break; sleep 0.2; done
-is "a file opens in a disposable" "$(niri msg --json windows | jq -r '.[] | select(.app_id | test("^cells\\.disp[0-9]+\\.")) | .title')" "[[]disp*] note.txt"
+is "a file opens in a disposable" "$(niri msg --json windows | jq -r '.[] | select(.app_id | test("^cells\\.disp[0-9]+\\.")) | .title')" "[[]disp*]*"
 niri msg action close-window --id "$(niri msg --json windows | jq -r 'first(.[] | select(.app_id | test("^cells\\.disp")) | .id)')"
 for _ in $(seq 60); do cellctl list | grep -q '^disp' || break; sleep 0.5; done
 is "closing it ends the disposable" "$(cellctl list | grep -c '^disp') $(run work 'cat note.txt')" "0 line one"
 is "only web addresses open" "$(run work 'cells-agent open-url file:///etc/shadow; echo $?')" "*only http*1"
+is "a Debian qube runs" "$(run deb 'grep ^ID= /etc/os-release; id -un')" $'ID=debian\nuser'
+run deb 'setsid foot >/dev/null 2>&1 &'; for _ in $(seq 50); do [ -n "$(app deb)" ] && break; sleep 0.1; done
+is "and shows its window" "$(app deb)" "[[]deb] *|cells.deb.foot"
+run work 'setsid cells-agent open-url https://example.com > url.log 2>&1 &'
+for _ in $(seq 150); do niri msg --json windows | jq -e '.[] | select(.app_id | test("^cells\\.disp[0-9]+\\.firefox"))' > /dev/null && break; sleep 0.2; done
+is "a link opens in Firefox in a disposable" "$(niri msg --json windows | jq -r '.[] | select(.app_id | test("^cells\\.disp[0-9]+\\.")) | .app_id' | sed 's/[0-9]\+/N/')" "cells.dispN.org.mozilla.firefox"
+niri msg action close-window --id "$(niri msg --json windows | jq -r 'first(.[] | select(.app_id | test("^cells\\.disp")) | .id)')"
+for _ in $(seq 60); do cellctl list | grep -q '^disp' || break; sleep 0.5; done
+is "closing the browser ends that disposable" "$(cellctl list | grep -c '^disp')" 0
 # Split SSH: the key stays in vault; work may use it after the question is answered.
 run vault 'ssh-keygen -q -t ed25519 -N "" -C vault-key -f .ssh-key && setsid ssh-agent -a $XDG_RUNTIME_DIR/ssh-agent.sock > /dev/null && sleep 0.3 && SSH_AUTH_SOCK=$XDG_RUNTIME_DIR/ssh-agent.sock ssh-add -q .ssh-key 2>&1 && rm .ssh-key' > /dev/null
 run work 'setsid cells-agent ssh-proxy vault > /dev/null 2>&1 &'; sleep 0.5
@@ -59,7 +68,7 @@ touch "$XDG_RUNTIME_DIR/cells-yes"; pkill swaynag; sleep 1.5
 is "and then works, without the key in work" "$(run work 'cat ssh.out; ls ~/.ssh* 2>/dev/null | wc -l')" "*vault-key (ED25519)*0"
 run work 'echo keep > keep; echo x > /var/tmp/root' > /dev/null; is "stop" "$(timeout 60 cellctl stop work 2>&1) $(state work)" " stopped"
 is "home survives a restart, the root does not" "$(run work 'cat keep; ls /var/tmp/root 2>&1')" "keep*No such file*"
-for q in work personal vault lab; do timeout 60 cellctl stop $q & done; wait; sleep 1
+for q in work personal vault lab deb; do timeout 60 cellctl stop $q & done; wait; sleep 1
 is "stopping all leaves nothing running" "$(cellctl list | grep -c running)" 0
 for _ in $(seq 40); do cellctl list | grep -q '^disp' || break; sleep 0.5; done
 is "no ports or channels are left" "$(ls /sys/class/net | grep -c ct-q) $(ls /run/cells/windows | wc -l) $(pgrep -c cells-wlproxy)" "0 0 0"

@@ -155,3 +155,22 @@ Passes on the host image with SELinux and seccomp enforcing: 33 checks through c
 questions, file copy, secure clipboard, disposables, open in disposable, split SSH, private volumes and cleanup.
 Not done: per-qube firewall rules from qube definitions (the mechanism exists), a separate host user per qube,
 resizing private volumes, the remaining cellctl verbs (create, clone, set-netvm, set-label).
+
+## Templates
+`guest/build.sh NAME OUT` for every template; `guest/mkosi/common` and `guest/mkosi/app` are shared. Images are sparse,
+4 GB, with root copies made per start.
+
+| Template | Content | Used |
+|---|---|---|
+| fedora-minimal | foot, clipboard tools, ssh client | 232 MB |
+| fedora-work | plus Firefox and GNOME Text Editor | 1.2 GB |
+| fedora-dvm | plus Firefox, Evince and Loupe: the base of disposables | 1.4 GB |
+| debian-minimal | Debian 13, same programs as fedora-minimal | 185 MB |
+| sys-net, sys-firewall | network only | 155 MB |
+
+- Debian templates get the agent and guest proxy built on Debian (`guest/Containerfile.debian`), because glibc differs.
+  Packages are checked against the Debian archive keyring taken from the pinned Debian image.
+- `/usr/lib/cells/open` starts the default application itself and waits for it; Firefox gets `--new-instance
+  --wait-for-browser`, so the disposable lives exactly as long as the window.
+- Tested on the host image: a Debian qube shows a window, and a link opens in Firefox in a disposable that ends when the
+  window closes. Firefox and the other programs are not otherwise tested.

@@ -1,6 +1,0 @@
-#!/bin/bash
-# Open a file or address and return when it is closed. Templates with a browser or viewer replace this.
-if command -v xdg-open > /dev/null && [ -n "$(xdg-mime query default text/html 2>/dev/null)" ]; then
-  exec gio open --wait "$1" 2>/dev/null || exec xdg-open "$1"
-fi
-exec foot --title="${1##*/}" less -- "$1"

@@ -1,0 +1,9 @@
+# Test only: the templates come on a second disk instead of inside the image.
+[Unit]
+Before=cellsd.service cells-sys@sys-net.service cells-sys@sys-firewall.service
+[Mount]
+What=/dev/vdb
+Where=/var/lib/cells/templates
+Options=ro,context=system_u:object_r:cells_var_lib_t:s0
+[Install]
+WantedBy=local-fs.target

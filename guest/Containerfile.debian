@@ -1,0 +1,21 @@
+# Programs for Debian templates (Containerfile is the Fedora one) that Fedora does not package: the guest-side Wayland proxy and our agent.
+# Build from the repository root: podman build -f guest/Containerfile.debian .
+# The source is pinned by commit; the opam repository commit pins every dependency by checksum.
+FROM docker.io/library/debian@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c AS build
+RUN apt-get update && apt-get install -y --no-install-recommends opam ocaml ocaml-dune git gcc make m4 patch bzip2 unzip diffutils libdrm-dev pkg-config ca-certificates libc6-dev
+ENV OPAMROOTISOK=1 OPAMYES=1 OPAMCOLOR=never
+RUN opam init --bare --disable-sandboxing --no-setup git+https://github.com/ocaml/opam-repository#aa36e68ed9ef8ee5fa71f58ccd917f8750433273 && \
+    opam switch create cells --packages=ocaml-system
+RUN git init -q /src && cd /src && git fetch -q --depth 1 https://github.com/talex5/wayland-proxy-virtwl aa515e518a9e0de117d3b77b7e9db91aea7dcfbc && \
+    git checkout -q FETCH_HEAD && rm -rf ocaml-wayland && opam install --switch=cells --require-checksums --deps-only ./wayland-proxy-virtwl.opam
+COPY nix/wayland-proxy-virtwl-pipe.patch /tmp/
+RUN cd /src && patch -p1 < /tmp/wayland-proxy-virtwl-pipe.patch && opam exec --switch=cells -- dune build --release src/main.exe && \
+    install -Dm755 _build/default/src/main.exe /out/usr/bin/wayland-proxy-virtwl && \
+    opam list --switch=cells --installed --columns=name,version --short > /out/packages.txt
+FROM docker.io/library/debian@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c AS agent
+RUN apt-get update && apt-get install -y --no-install-recommends cargo rustc gcc libc6-dev ca-certificates
+COPY cellsd/ /src/cellsd/
+RUN cd /src/cellsd && cargo build --locked --release --bin cells-agent && install -Dm755 target/release/cells-agent /out/usr/bin/cells-agent
+FROM scratch
+COPY --from=build /out/ /
+COPY --from=agent /out/ /
