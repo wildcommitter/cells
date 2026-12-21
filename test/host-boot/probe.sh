@@ -1,50 +1,42 @@
 #!/usr/bin/bash
-# Session side: same checks as the display spike, on the real image.
+# Session side: uses the system the way its owner would, through cellctl. One line per check.
 mkdir -p /tmp/out; exec >/tmp/out/probe.log 2>&1
-T=/usr/share/cells-test/guest
-id; ls -lZ /usr/bin/crosvm /dev/kvm /dev/dri/*; ls -ldZ /run/cells-empty
-unshare -U true && echo "UNCONFINED-USERNS: ALLOWED" || echo "UNCONFINED-USERNS: DENIED"
-# Compositor <- restricted socket <- cells-wlproxy <- crosvm <- guest
-run_qube() {
-  local dir=$XDG_RUNTIME_DIR
-  /usr/bin/cells-wlproxy "$dir/cells-$1" "$dir/cells-$1.up" "$1" 2> /tmp/out/wlproxy-$1.log &
-  for _ in $(seq 50); do [ -S "$dir/cells-$1" ] && break; sleep 0.1; done
-  local base="console=ttyS0 root=/dev/vda1 rw panic=-1 net.ifnames=0" b64="base64 -w0" cred=systemd.set_credential_binary
-  case $1 in
-    work | personal)
-      cp --reflink=auto --sparse=always /var/lib/cells/templates/fedora-minimal.raw /var/lib/cells/test/$1.img
-      if [ $1 = work ]; then
-        base+=" ip=10.137.1.10::10.137.1.1:255.255.255.0:work:eth0:off systemd.wants=probe.service"
-        base+=" $cred=systemd.extra-unit.probe.service:$(printf '[Service]\nExecStart=/bin/bash /run/credentials/@system/probe\n' | $b64)"
-        base+=" $cred=probe:$(grep -v '^#' $T/../work-probe.sh | $b64)"
-      else # listens, so that work failing to connect means something
-        base+=" ip=10.137.1.11::10.137.1.1:255.255.255.0:personal:eth0:off systemd.wants=listen.socket"
-        base+=" $cred=systemd.extra-unit.listen.socket:$(printf '[Socket]\nListenStream=7777\nAccept=yes\n' | $b64)"
-        base+=" $cred=systemd.extra-unit.listen@.service:$(printf '[Service]\nExecStart=/bin/true\n' | $b64)"
-      fi
-      guest=(--net tap-name=ct-$1,mac=02:ce:11:01:00:0$([ $1 = work ] && echo a || echo b) --block path=/var/lib/cells/test/$1.img -p "$base" /usr/lib/cells/kernels/app) ;;
-    liar) # the spike guest, which calls itself [work]
-      guest=(--block path=$T/store.img,ro=true --initrd $T/initrd -p "console=ttyS0 rdinit=/init panic=-1" $T/bzImage) ;;
-  esac
-  exec /usr/bin/crosvm run $(cat /usr/share/cells-test/crosvm-args) --pivot-root /run/cells-empty \
-    --nested mode=$2 --cpus 2 --mem 1024 --gpu=backend=virglrenderer,context-types=cross-domain \
-    --wayland-sock "$dir/cells-$1" \
-    --serial type=file,path=/tmp/out/l2-$1.log,hardware=serial,num=1,console=true "${guest[@]}"
-}
-export -f run_qube; export T
-start() { /usr/bin/cells-wlctx "$XDG_RUNTIME_DIR/cells-$1.up" "$1" bash -c 'run_qube "$@"' _ "$1" "$2" > /tmp/out/crosvm-$1.log 2>&1 & }
-windows() { niri msg --json windows | tee /tmp/out/windows.json | grep -oE '"app_id":"cells\.(work|personal|liar)\.foot"' | sort -u | wc -l; }
-start work off; start personal off; start liar on
-for i in $(seq 25); do [ "$(windows)" = 3 ] && break; [ $i -lt 5 ] || pgrep -x crosvm >/dev/null || break; sleep 1; done
-echo "WINDOWS: $(windows)/3 after $i s"
-ps -eo label,pid,ppid,comm | grep -E 'crosvm|pcivirtio|xhci'
-for p in $(pgrep -x crosvm); do for c in $(pgrep -P $p); do grep -h Seccomp: /proc/$c/status; done; done | sort | uniq -c
-jq -r '.[] | "WINDOW: \(.title) | \(.app_id)"' /tmp/out/windows.json
-net() { grep -a "$1" /tmp/out/l2-work.log | tail -1 | tr -d '\r'; }
-for i in $(seq 25); do [ -n "$(net 'NET up=')" ] && break; sleep 1; done
-echo "WORK $(net 'NET dns=')"; echo "WORK $(net 'NET up=')"
-echo "POLICY: $(printf 'ip saddr 10.137.1.10 ip daddr 1.1.1.1 drop\n' | python3 -Ic 'import socket,sys
-s=socket.socket(socket.AF_VSOCK); s.settimeout(5); s.connect((1001,5000)); s.sendall(sys.stdin.buffer.read()); s.shutdown(1); print(s.recv(99).decode().strip())' 2>&1 | tail -1)"
-sleep 5; echo "WORK blocked $(net 'NET up=')"
-niri msg action screenshot-screen --path /tmp/out/screen.png -d false; sleep 2
+is() { if [[ $2 == $3 ]]; then echo "ok   $1"; else echo "FAIL $1: got '$2', want '$3'"; fi; }
+run() { timeout 45 cellctl run "$@" 2>&1; }
+state() { cellctl list | awk -v n="$1" '$1 == n {print $2}'; }
+app() { niri msg --json windows | jq -r --arg q "$1" '.[] | select(.app_id | startswith("cells.\($q).")) | "\(.title)|\(.app_id)"'; }
+bar() { niri msg --json layers | jq -r '.[].namespace' | grep -c swaynag; }
+is "programs cannot make user namespaces" "$(unshare -U true 2>&1 && echo yes || echo no)" "*no"
+for _ in $(seq 100); do cellctl list > /dev/null 2>&1 && break; sleep 0.1; done
+s=$(date +%s%N); is "a command runs in work, which starts by itself" "$(run work 'uname -n; id -un')" $'work\nuser'
+echo "     work answered after $((($(date +%s%N) - s) / 1000000)) ms"
+is "list shows it" "$(state work) $(state vault)" "running stopped"
+run work 'setsid foot --title="[vault] fake" >/dev/null 2>&1 &'; for _ in $(seq 50); do [ -n "$(app work)" ] && break; sleep 0.1; done
+is "its window carries the host's label" "$(app work)" "[[]work] [[]vault] fake|cells.work.foot"
+is "work is online" "$(run work 'for i in 1 2 3 4 5 6 7 8; do getent ahostsv4 example.com >/dev/null && echo yes && break; sleep 1; done')" yes
+s=$(date +%s%N); is "a stopped qube starts on demand, without a network" "$(run vault 'ls /sys/class/net')" lo
+echo "     vault started and answered in $((($(date +%s%N) - s) / 1000000)) ms"
+is "VMX is hidden, and visible only where asked for" "$(run vault 'grep -cw vmx /proc/cpuinfo') $(run lab 'grep -qw vmx /proc/cpuinfo && [ -c /dev/kvm ] && echo yes')" "0 yes"
+is "file copy, allowed" "$(run work 'mkdir -p d; echo hello > d/f; cells-agent copy personal d && echo sent') $(run personal 'cat Incoming/work-1/d/f')" "sent hello"
+is "file copy, denied" "$(run personal 'cells-agent copy work Incoming; echo $?')" "*refused*1"
+is "nothing arrived" "$(run work 'ls Incoming 2>/dev/null | wc -l')" 0
+run work 'cells-agent copy vault d; echo $?' > /tmp/out/ask1 & p=$!; for _ in $(seq 50); do [ "$(bar)" = 1 ] && break; sleep 0.1; done
+is "file copy, ask: the question appears" "$(bar) $(pgrep -a swaynag | grep -o 'Allow .*?')" "1 Allow cells.Filecopy from [[]work] to [[]vault]?"
+pkill swaynag; wait $p; is "closing it means no" "$(< /tmp/out/ask1)" "*refused*1"
+run work 'cells-agent copy vault d; echo $?' > /tmp/out/ask2 & p=$!; for _ in $(seq 50); do [ "$(bar)" = 1 ] && break; sleep 0.1; done
+touch "$XDG_RUNTIME_DIR/cells-yes"; pkill swaynag; wait $p # what the Allow button does
+is "Allow means yes" "$(< /tmp/out/ask2) $(run vault 'cat Incoming/work-1/d/f')" "0 hello"
+is "a guest cannot use the host's shell service" "$(run work 'echo id | cells-agent call cells.Shell personal; echo $?')" "*refused*1"
+is "a disposable gets its own name" "$(run @dispvm:dvm 'uname -n; echo x > gone; ls')" $'disp200\ngone'
+for _ in $(seq 60); do cellctl list | grep -q '^disp' || break; sleep 0.5; done
+is "it is gone, and the next one starts empty" "$(cellctl list | grep -c '^disp') $(run @dispvm:dvm 'ls' | wc -l)" "0 0"
+is "only marked qubes make disposables" "$(run @dispvm:work id)" "*not a disposable template*"
+is "terminal codes from a qube are defused" "$(run work 'printf "\033[31mred"')" "_[[]31mred"
+run work 'echo keep > keep; echo x > /var/tmp/root' > /dev/null; is "stop" "$(timeout 60 cellctl stop work 2>&1) $(state work)" " stopped"
+is "home survives a restart, the root does not" "$(run work 'cat keep; ls /var/tmp/root 2>&1')" "keep*No such file*"
+for q in work personal vault lab; do timeout 60 cellctl stop $q & done; wait; sleep 1
+is "stopping all leaves nothing running" "$(cellctl list | grep -c running)" 0
+for _ in $(seq 40); do cellctl list | grep -q '^disp' || break; sleep 0.5; done
+is "no ports or channels are left" "$(ls /sys/class/net | grep -c ct-q) $(ls /run/cells/windows | wc -l) $(pgrep -c cells-wlproxy)" "0 0 0"
+niri msg action screenshot-screen --path /tmp/out/screen.png -d false > /dev/null 2>&1
 touch /tmp/out/done

@@ -1,4 +1,5 @@
-# Guest-side Wayland proxy for Fedora templates. Fedora does not package it.
+# Programs for Fedora templates that Fedora does not package: the guest-side Wayland proxy and our agent.
+# Build from the repository root: podman build -f guest/Containerfile .
 # The source is pinned by commit; the opam repository commit pins every dependency by checksum.
 FROM quay.io/fedora/fedora:45@sha256:074216df519cc535eb1e659be3c9a3f9286f5d178c87bc28f2e366de364261aa AS build
 RUN dnf -y install --setopt=install_weak_deps=False opam ocaml ocaml-compiler-libs ocaml-dune git gcc make m4 patch bzip2 unzip diffutils libdrm-devel pkgconf-pkg-config
@@ -10,5 +11,10 @@ RUN git init -q /src && cd /src && git fetch -q --depth 1 https://github.com/tal
 RUN cd /src && opam exec --switch=cells -- dune build --release src/main.exe && \
     install -Dm755 _build/default/src/main.exe /out/usr/bin/wayland-proxy-virtwl && \
     opam list --switch=cells --installed --columns=name,version --short > /out/packages.txt
+FROM quay.io/fedora/fedora:45@sha256:074216df519cc535eb1e659be3c9a3f9286f5d178c87bc28f2e366de364261aa AS agent
+RUN dnf -y install --setopt=install_weak_deps=False rust cargo gcc
+COPY cellsd/ /src/cellsd/
+RUN cd /src/cellsd && cargo build --locked --release --bin cells-agent && install -Dm755 target/release/cells-agent /out/usr/bin/cells-agent
 FROM scratch
 COPY --from=build /out/ /
+COPY --from=agent /out/ /

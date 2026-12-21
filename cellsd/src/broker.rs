@@ -19,6 +19,8 @@ pub trait Host {
     /// Connect to a qube's agent, starting the qube or a new disposable if needed.
     /// Returns the actual name of the target.
     fn connect(&self, target: &str) -> Result<(String, UnixStream)>;
+    /// The call is over. Disposables that were started for it end here.
+    fn done(&self, target: &str);
     fn log(&self, line: &str);
 }
 
@@ -38,13 +40,14 @@ pub fn handle(host: &impl Host, cid: u32, mut guest: UnixStream) {
     match open(host, &source, service, target) {
         Ok((name, agent)) => {
             if guest.write_all(b"ok\n").is_err() || stream::handshake_timeout(&guest, false).is_err() {
-                return;
+                return host.done(&name);
             }
             host.log(&format!("{service} {source} -> {name}: started"));
             match stream::splice(guest, agent) {
                 Ok((there, back)) => host.log(&format!("{service} {source} -> {name}: done, {there} bytes there, {back} back")),
                 Err(e) => host.log(&format!("{service} {source} -> {name}: {e}")),
             }
+            host.done(&name);
         }
         // The source learns only that it was refused, not why or whether the target exists.
         Err(why) => {
@@ -62,8 +65,13 @@ fn open(host: &impl Host, source: &str, service: &str, target: &str) -> Result<(
         Action::Ask | Action::Allow => {}
     }
     let (name, agent) = host.connect(target)?;
-    let agent = serve(agent, service, source)?;
-    Ok((name, agent))
+    match serve(agent, service, source) {
+        Ok(agent) => Ok((name, agent)),
+        Err(e) => {
+            host.done(&name);
+            Err(e)
+        }
+    }
 }
 
 /// Ask an agent to run a service. Also used by the host itself, with the source `host`.

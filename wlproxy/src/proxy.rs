@@ -15,7 +15,10 @@ use std::{
     mem::MaybeUninit,
     os::{
         fd::{AsFd, OwnedFd},
-        unix::net::{UnixListener, UnixStream},
+        unix::{
+            fs::PermissionsExt,
+            net::{UnixListener, UnixStream},
+        },
     },
     process::exit,
     thread,
@@ -455,6 +458,8 @@ fn main() -> io::Result<()> {
     }
     let _ = fs::remove_file(listen);
     let listener = UnixListener::bind(listen)?;
+    // crosvm runs as another user, in the group of the socket's directory.
+    fs::set_permissions(listen, fs::Permissions::from_mode(0o660))?;
     let clients = std::sync::Arc::new(());
     for guest in listener.incoming() {
         let guest = guest?;

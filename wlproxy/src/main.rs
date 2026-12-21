@@ -1,13 +1,20 @@
-//! Run a command while a restricted Wayland socket for one qube exists.
+//! Make a restricted Wayland socket for one qube, then become the given command.
+//! The socket works for as long as that command runs.
 //!
 //! The socket is registered through security-context-v1, so the compositor
 //! itself withholds privileged protocols from everything connecting to it.
 //! This is not yet the filtering proxy: titles and app_ids are not rewritten.
 use std::{
-    env, io::pipe, os::fd::AsFd, os::unix::net::UnixListener,
+    env,
+    io::pipe,
+    os::{
+        fd::AsFd,
+        unix::{net::UnixListener, process::CommandExt},
+    },
     process::{exit, Command},
 };
 
+use rustix::io::{fcntl_setfd, FdFlags};
 use wayland_client::{
     delegate_noop,
     globals::{registry_queue_init, GlobalListContents},
@@ -49,8 +56,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let manager: WpSecurityContextManagerV1 = globals.bind(&handle, 1..=1, ())?;
 
     let listener = UnixListener::bind(socket)?;
-    // The compositor accepts clients until the write end closes, i.e. until we exit.
-    let (closed, _keep_open) = pipe()?;
+    // The compositor accepts clients until the write end closes. The command inherits it.
+    let (closed, keep_open) = pipe()?;
     let context = manager.create_listener(listener.as_fd(), closed.as_fd(), &handle, ());
     context.set_sandbox_engine("cells".into());
     context.set_app_id(format!("cells.{qube}"));
@@ -59,7 +66,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     context.destroy();
     queue.roundtrip(&mut State)?;
 
-    let status = Command::new(command).args(rest).status();
-    let _ = std::fs::remove_file(socket);
-    exit(status?.code().unwrap_or(1));
+    fcntl_setfd(&keep_open, FdFlags::empty())?;
+    // exec closes everything else, including our privileged connection.
+    Err(Command::new(command).args(rest).exec().into())
 }

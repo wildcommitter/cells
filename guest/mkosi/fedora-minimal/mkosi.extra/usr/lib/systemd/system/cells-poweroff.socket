@@ -1,0 +1,7 @@
+[Unit]
+Description=Shutdown on request of the host
+[Socket]
+ListenStream=vsock::5002
+Accept=yes
+[Install]
+WantedBy=sockets.target

@@ -111,3 +111,25 @@ runs. The host has no address and no route.
 - Not tested: the real X550 and I226-V cards, Wi-Fi (no firmware or driver yet), suspend and resume.
 - `cells_var_lib_t` carries the attributes of ordinary service data, so some confined system services may write qube
   disks. Tighten in phase 5.
+
+## cellsd, cellctl and cells-agent
+One Rust crate, `cellsd/`. Tested through `cellctl` on the host image, enforcing (`test/host-boot/probe.sh`, 22 checks).
+
+- Definitions: `/etc/cells/qubes.d/NAME.toml`. Unknown keys are errors. A fixed `id` gives each qube its address, MAC and CID.
+- cellsd (root) copies the template, makes the private volume, plugs in the network port and starts
+  `cells-qube@NAME.service`, where crosvm runs as the user `cells`. All qubes share that user for now.
+- `cellctl session`, started by niri, makes the restricted window sockets and shows questions, because only the session can
+  reach the compositor. After login the filter process holds no privileged connection.
+- Calls: guests connect to the host over vsock port 6000. The source is the connection's CID, set by the kernel. Policy in
+  `/etc/cells/policy.d`, first match wins, default deny; any error in it denies everything. The host only copies bytes.
+- `ask` uses swaynag on the overlay layer; closing it or 30 seconds without an answer means no.
+- File copy lands in a new `~/Incoming/SOURCE-N`; names that escape or mislead are refused, links are not sent.
+- Output of `cellctl run` is reduced to printable ASCII, so a qube cannot send escape codes to a host terminal.
+- Shutdown: the host connects to vsock port 5002 in the qube, waits 20 s, then stops the unit.
+- Private volumes are sparse 10 GB ext4 images, mounted at /rw, with /rw/home on /home. Not resizable yet.
+- Root and private images still need the Btrfs subvolume and the copy-on-write measurement.
+
+## Nested virtualisation needs its own guest kernel
+A kernel without KVM hides VMX from programs even when the VMM offers it. Qubes with `nested = true` boot
+`kernels/nested`, which has KVM; ordinary qubes do not carry that code. Tested: /dev/kvm exists in the nested qube.
+The earlier check with the spike guest did not cover this. No hypervisor has been run inside a qube yet.

@@ -1,0 +1,11 @@
+[Unit]
+Description=Private volume: /home and /rw
+DefaultDependencies=no
+After=local-fs.target
+Before=systemd-user-sessions.service
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/cells/mount-private
+[Install]
+WantedBy=multi-user.target

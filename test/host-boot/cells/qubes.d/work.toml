@@ -1,0 +1,5 @@
+id = 10
+template = "fedora-minimal"
+label = "blue"
+network = true
+autostart = true

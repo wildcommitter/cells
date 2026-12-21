@@ -1,0 +1,4 @@
+id = 14
+template = "fedora-minimal"
+label = "orange"
+disposable_template = true

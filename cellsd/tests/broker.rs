@@ -40,6 +40,9 @@ impl broker::Host for &Fake {
         });
         Ok((target.into(), ours))
     }
+    fn done(&self, target: &str) {
+        self.log.lock().unwrap().push(format!("done {target}"));
+    }
     fn log(&self, line: &str) {
         self.log.lock().unwrap().push(line.into());
     }
@@ -64,6 +67,7 @@ fn an_allowed_call_carries_data_both_ways() {
     let (reply, fake) = call("cells.Echo work personal allow", false, 1010, b"call cells.Echo personal\nhello");
     assert_eq!(reply, "ok\n[serve cells.Echo work] hello");
     assert!(fake.asked.lock().unwrap().is_empty());
+    assert_eq!(fake.log.lock().unwrap().iter().filter(|l| *l == "done personal").count(), 1);
 }
 
 #[test]

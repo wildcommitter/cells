@@ -27,6 +27,11 @@
       packages.${system} = {
         inherit wlproxy crosvm;
         guest-kernel = import ./guest/kernel { inherit pkgs; };
+        guest-kernel-nested = import ./guest/kernel {
+          inherit pkgs;
+          name = "nested";
+          fragments = [ ./guest/kernel/config.nested ];
+        };
         guest-kernel-firewall = import ./guest/kernel {
           inherit pkgs;
           name = "firewall";

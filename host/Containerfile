@@ -20,6 +20,8 @@ RUN git init -q /src/ch && cd /src/ch && git fetch -q --depth 1 https://github.c
 COPY wlproxy/ /src/wlproxy/
 RUN cd /src/wlproxy && cargo build --locked --release && \
     install -Dm755 -t /out/usr/bin target/release/cells-wlctx target/release/cells-wlproxy
+COPY cellsd/ /src/cellsd/
+RUN cd /src/cellsd && cargo build --locked --release && install -Dm755 -t /out/usr/bin target/release/cellsd target/release/cellctl
 
 # secureblue Sway image: the smallest Wayland desktop it ships (it has no niri image).
 # Check its signature before changing the digest; see docs/DECISIONS.md.
@@ -36,7 +38,7 @@ RUN set -eux; \
     niri validate --config /etc/niri/config.kdl; \
     /tmp/build/allow-nested-kvm.sh; \
     semodule -N -X 300 -i /tmp/selinux/cells_crosvm.cil; \
-    systemctl enable cells-net.service cells-sys@sys-net.service cells-sys@sys-firewall.service; \
+    systemctl enable cellsd.service cells-net.service cells-sys@sys-net.service cells-sys@sys-firewall.service; \
     systemctl mask NetworkManager.service NetworkManager-dispatcher.service NetworkManager-wait-online.service; \
     dnf clean all; \
     rm -rf /tmp/build /tmp/selinux /var/log/dnf5.log* /var/lib/dnf /var/cache/libdnf5

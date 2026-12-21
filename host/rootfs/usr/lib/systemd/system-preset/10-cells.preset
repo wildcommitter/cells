@@ -1,3 +1,4 @@
 enable cells-net.service
 enable cells-sys@sys-net.service
 enable cells-sys@sys-firewall.service
+enable cellsd.service

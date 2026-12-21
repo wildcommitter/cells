@@ -1,6 +1,10 @@
 // cells host session. Ported from the owner's niri config, without noctalia and
 // application launchers: the host runs no user applications.
 
+// Border colours of the qubes, written by cellsd.
+include optional=true "/run/cells/niri.kdl"
+spawn-at-startup "cellctl" "session"
+
 input {
     keyboard {
         numlock

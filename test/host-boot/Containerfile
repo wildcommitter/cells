@@ -2,14 +2,13 @@
 FROM localhost/cells-host:dev
 ARG PERMISSIVE=0
 COPY . /usr/share/cells-test/
-RUN set -eux; cd /usr/share/cells-test; \
-    useradd -m -u 1000 -G video,render tester 2>/dev/null || useradd -m -u 1000 tester; usermod -aG kvm tester || true; \
+RUN set -eux; cd /usr/share/cells-test; systemd-sysusers; \
+    useradd -m -u 1000 -G video,render tester 2>/dev/null || useradd -m -u 1000 tester; usermod -aG cells-desktop tester; \
     home=$(getent passwd tester | cut -d: -f6); mkdir -p "$home/.config/niri" /etc/sddm.conf.d; \
     printf 'include "/etc/niri/config.kdl"\nspawn-at-startup "/usr/share/cells-test/probe.sh"\n' > "$home/.config/niri/config.kdl"; \
     chown -R tester: "$home"; \
     printf '[Autologin]\nUser=tester\nSession=niri.desktop\n' > /etc/sddm.conf.d/99-test.conf; \
     cp cells-test*.service /usr/lib/systemd/system/; systemctl enable cells-test.service; \
     install -d /var/lib/cells/templates /usr/lib/cells/kernels; mv guest/templates/*.raw /var/lib/cells/templates/; mv guest/kernels/* /usr/lib/cells/kernels/; \
-    install -d -o tester -g tester /var/lib/cells/test; systemctl enable cells-test-taps.service; \
-    : > crosvm-args; \
-    if [ "$PERMISSIVE" = 1 ]; then mkdir -p /usr/share/policy; mv seccomp /usr/share/policy/crosvm; echo --seccomp-log-failures --seccomp-policy-dir /usr/share/policy/crosvm > crosvm-args; echo '(typepermissive cells_crosvm_t)' > /tmp/cells_permissive.cil; semodule -N -i /tmp/cells_permissive.cil; fi
+    cp cells/qubes.d/* /etc/cells/qubes.d/; cp cells/policy.d/* /etc/cells/policy.d/; \
+    if [ "$PERMISSIVE" = 1 ]; then echo '(typepermissive cells_crosvm_t)' > /tmp/cells_permissive.cil; semodule -N -i /tmp/cells_permissive.cil; fi

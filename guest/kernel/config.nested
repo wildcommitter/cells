@@ -1,0 +1,5 @@
+# Qubes with nested = true run their own hypervisor. Without KVM the kernel hides VMX from programs.
+CONFIG_VIRTUALIZATION=y
+CONFIG_KVM=y
+CONFIG_KVM_INTEL=y
+CONFIG_KVM_AMD=y

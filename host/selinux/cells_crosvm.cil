@@ -83,3 +83,13 @@
 ; vsock to a qube, and standard output to the journal.
 (allow cells_crosvm_t vhost_device_t (chr_file (ioctl open read write)))
 (allow cells_crosvm_t init_t (unix_stream_socket (ioctl)))
+
+; Sockets and state of cellsd.
+(type cells_run_t)
+(roletype object_r cells_run_t)
+(typeattributeset file_type (cells_run_t))
+(typeattributeset non_auth_file_type (cells_run_t))
+(typeattributeset non_security_file_type (cells_run_t))
+(filecon "/run/cells(/.*)?" any (system_u object_r cells_run_t ((s0) (s0))))
+(allow cells_crosvm_t cells_run_t (dir (getattr search)))
+(allow cells_crosvm_t cells_run_t (sock_file (getattr write)))

@@ -1,0 +1,3 @@
+# SERVICE        SOURCE   TARGET   ACTION     First match wins; anything not listed is denied.
+# Put your own rules in a file that sorts before this one.
+cells.Filecopy   @anyvm   @anyvm   ask

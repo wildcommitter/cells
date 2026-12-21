@@ -1,0 +1,5 @@
+#!/bin/sh
+# Only for `cellctl run`: no policy can open a shell to another qube through this.
+[ "$CELLS_SOURCE" = host ] || exit 1
+IFS= read -r command
+exec sh -c "$command" 2>&1

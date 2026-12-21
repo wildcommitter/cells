@@ -1,0 +1,13 @@
+[Unit]
+Description=Qube %i
+[Service]
+Type=exec
+User=cells
+Group=cells
+SupplementaryGroups=kvm cells-desktop
+# cellsd wrote /run/cells/%i.args.
+ExecStart=/usr/libexec/cells/qube %i
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/var/lib/cells/run /var/lib/cells/private

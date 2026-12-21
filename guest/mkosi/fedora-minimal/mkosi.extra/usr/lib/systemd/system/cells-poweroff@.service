@@ -1,0 +1,4 @@
+[Unit]
+Description=Shut the qube down
+[Service]
+ExecStart=/usr/bin/systemctl poweroff

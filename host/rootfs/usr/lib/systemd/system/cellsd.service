@@ -1,0 +1,9 @@
+[Unit]
+Description=cells: qube lifecycle and calls between qubes
+Requires=cells-net.service
+After=cells-net.service systemd-tmpfiles-setup.service
+[Service]
+ExecStart=/usr/bin/cellsd
+Restart=on-failure
+[Install]
+WantedBy=multi-user.target
