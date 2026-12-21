@@ -32,6 +32,16 @@ for _ in $(seq 60); do cellctl list | grep -q '^disp' || break; sleep 0.5; done
 is "it is gone, and the next one starts empty" "$(cellctl list | grep -c '^disp') $(run @dispvm:dvm 'ls' | wc -l)" "0 0"
 is "only marked qubes make disposables" "$(run @dispvm:work id)" "*not a disposable template*"
 is "terminal codes from a qube are defused" "$(run work 'printf "\033[31mred"')" "_[[]31mred"
+# Clipboard between qubes, without the key presses: niri runs these two commands for the shortcuts.
+focus() { niri msg action focus-window --id "$(niri msg --json windows | jq -r --arg q "$1" 'first(.[] | select(.app_id == "cells.\($q).foot") | .id)')"; sleep 0.3; }
+run personal 'setsid foot >/dev/null 2>&1 &'; for _ in $(seq 50); do [ -n "$(app personal)" ] && break; sleep 0.1; done
+focus work; run work 'printf secret | setsid wl-copy --foreground >/dev/null 2>&1 &'; sleep 1
+is "paste inside work" "$(run work 'timeout 5 wl-paste -n')" secret
+focus personal; is "personal does not see it" "$(run personal 'timeout 5 wl-paste -n')" "Nothing is copied*"
+focus personal; is "nothing to paste yet" "$(cellctl paste 2>&1)" "*nothing was copied*"
+focus work; is "secure copy" "$(cellctl copy 2>&1)" ""
+focus personal; is "secure paste" "$(cellctl paste 2>&1) $(run personal 'timeout 5 wl-paste -n')" " secret"
+focus personal; is "only once" "$(cellctl paste 2>&1)" "*nothing was copied*"
 run work 'echo keep > keep; echo x > /var/tmp/root' > /dev/null; is "stop" "$(timeout 60 cellctl stop work 2>&1) $(state work)" " stopped"
 is "home survives a restart, the root does not" "$(run work 'cat keep; ls /var/tmp/root 2>&1')" "keep*No such file*"
 for q in work personal vault lab; do timeout 60 cellctl stop $q & done; wait; sleep 1

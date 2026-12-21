@@ -166,6 +166,10 @@ binds {
     Mod+Shift+P                         { power-off-monitors; } // Turn off screens (useful for OLED or privacy)
     Mod+O                               repeat=false { toggle-overview; }
 
+    // ─── Copy and paste between qubes ───
+    Ctrl+Shift+C                        allow-inhibiting=false hotkey-overlay-title="Copy out of this qube" { spawn "cellctl" "copy"; }
+    Ctrl+Shift+V                        allow-inhibiting=false hotkey-overlay-title="Paste into this qube, once" { spawn "cellctl" "paste"; }
+
     // ─── Host tools ───
     Mod+Return                          hotkey-overlay-title="Host Terminal: foot" { spawn "foot"; }
     Mod+ALT+L                           hotkey-overlay-title="Lock Screen: swaylock" { spawn "swaylock"; }

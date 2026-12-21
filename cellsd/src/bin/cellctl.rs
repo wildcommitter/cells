@@ -4,7 +4,7 @@ use std::{
     env,
     io::{self, BufReader, Read, Write},
     net::Shutdown,
-    os::unix::net::UnixStream,
+    os::unix::{fs::OpenOptionsExt, net::UnixStream},
     path::Path,
     process::{exit, Child, Command},
     thread,
@@ -23,6 +23,8 @@ const USAGE: &str = "usage: cellctl COMMAND
   stop NAME                shut a qube down
   run NAME COMMAND...      run a shell command in a qube, starting it if needed
   run @dispvm:NAME CMD...  the same in a new disposable, deleted when the command ends
+  copy                     take the text from the focused qube's clipboard (Ctrl+Shift+C)
+  paste                    give it to the focused qube, once (Ctrl+Shift+V)
   session                  helper for the desktop session; niri starts it";
 
 fn main() {
@@ -39,6 +41,8 @@ fn main() {
             Ok(())
         }),
         ["run", name, ref command @ ..] if !command.is_empty() => shell(name, &command.join(" ")),
+        ["copy"] => copy(),
+        ["paste"] => paste(),
         ["session"] => session(),
         _ => {
             eprintln!("{USAGE}");
@@ -80,10 +84,59 @@ fn shell(name: &str, command: &str) -> io::Result<()> {
     }
 }
 
+fn runtime() -> io::Result<String> {
+    env::var("XDG_RUNTIME_DIR").map_err(io::Error::other)
+}
+
+fn clipboard_socket(name: &str) -> io::Result<String> {
+    Ok(format!("{}/cells-{name}.clipboard", runtime()?))
+}
+
+/// The qube of the focused window. The host sets app_ids, so a qube cannot pass for another.
+fn focused() -> io::Result<String> {
+    let window = Command::new("niri").args(["msg", "--json", "focused-window"]).output()?;
+    let window: serde_json::Value = serde_json::from_slice(&window.stdout).map_err(io::Error::other)?;
+    let name = window["app_id"].as_str().and_then(|id| id.strip_prefix("cells.")).and_then(|id| id.split('.').next());
+    name.filter(|n| valid_name(n)).map(String::from).ok_or_else(|| io::Error::other("the focused window is not a qube's"))
+}
+
+fn clipboard(verb: &[u8], text: &[u8]) -> io::Result<Vec<u8>> {
+    let mut socket = UnixStream::connect(clipboard_socket(&focused()?)?)?;
+    socket.write_all(verb)?;
+    socket.write_all(text)?;
+    socket.shutdown(Shutdown::Write)?;
+    let mut answer = Vec::new();
+    socket.read_to_end(&mut answer)?;
+    Ok(answer)
+}
+
+fn copy() -> io::Result<()> {
+    let text = clipboard(b"g", b"")?;
+    if text.is_empty() {
+        return Err(io::Error::other("no text on that qube's clipboard"));
+    }
+    // Text only: anything else stays in its qube.
+    String::from_utf8(text.clone()).map_err(|_| io::Error::other("the clipboard is not text"))?;
+    let buffer = format!("{}/cells-clipboard", runtime()?);
+    let _ = std::fs::remove_file(&buffer);
+    std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(buffer)?.write_all(&text)
+}
+
+fn paste() -> io::Result<()> {
+    let target = focused()?; // before the text is used up
+    let buffer = format!("{}/cells-clipboard", runtime()?);
+    let text = std::fs::read(&buffer).map_err(|_| io::Error::other("nothing was copied"))?;
+    std::fs::remove_file(&buffer)?;
+    match clipboard(b"p", &text)?.as_slice() {
+        b"ok\n" => Ok(()),
+        _ => Err(io::Error::other(format!("{target} did not take the text"))),
+    }
+}
+
 /// Makes window sockets and shows questions. It runs in the session because only it can reach the compositor.
 fn session() -> io::Result<()> {
     let (mut reader, mut socket) = request(&["session"])?;
-    let runtime = env::var("XDG_RUNTIME_DIR").map_err(io::Error::other)?;
+    let runtime = runtime()?;
     let mut windows: HashMap<String, Child> = HashMap::new();
     while let Some(words) = control::receive(&mut reader)? {
         let words: Vec<&str> = words.iter().map(String::as_str).collect();
@@ -92,7 +145,7 @@ fn session() -> io::Result<()> {
             ["window", name] if valid_name(name) => {
                 let (up, down) = sockets(name);
                 let _ = (std::fs::remove_file(&up), std::fs::remove_file(&down));
-                let child = Command::new("cells-wlctx").args([&up, name, "cells-wlproxy", &down, &up, name]).spawn()?;
+                let child = Command::new("cells-wlctx").args([&up, name, "cells-wlproxy", &down, &up, name, &clipboard_socket(name)?]).spawn()?;
                 windows.insert(name.into(), child);
                 let ready = wait_for(Path::new(&down));
                 control::send(&mut socket, if ready { &["ok"] } else { &["error", "the window channel did not open"] })?;
@@ -124,7 +177,7 @@ fn wait_for(path: &Path) -> bool {
 
 /// Drawn on the overlay layer, which qubes cannot use. No answer within 30 seconds means no.
 fn ask(service: &str, source: &str, target: &str) -> io::Result<bool> {
-    let yes = format!("{}/cells-yes", env::var("XDG_RUNTIME_DIR").map_err(io::Error::other)?);
+    let yes = format!("{}/cells-yes", runtime()?);
     let _ = std::fs::remove_file(&yes);
     let message = format!("Allow {service} from [{source}] to [{target}]?");
     let mut bar = Command::new("swaynag")

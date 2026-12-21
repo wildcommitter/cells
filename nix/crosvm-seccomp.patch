@@ -32,6 +32,18 @@ diff --color -ur a/jail/seccomp/x86_64/fs_device.policy b/jail/seccomp/x86_64/fs
  getresuid: 1
  # Use constants for verity ioctls since minijail doesn't understand them yet.
  # 0x40806685 = FS_IOC_ENABLE_VERITY
+diff --color -ur a/jail/seccomp/x86_64/gpu_common.policy b/jail/seccomp/x86_64/gpu_common.policy
+--- a/jail/seccomp/x86_64/gpu_common.policy	2026-12-21 15:47:20.658726382 +0100
++++ b/jail/seccomp/x86_64/gpu_common.policy	2026-12-21 21:12:47.047129414 +0100
+@@ -38,6 +38,8 @@
+ munmap: 1
+ nanosleep: 1
+ clock_nanosleep: 1
++# Pasting in a guest: cross-domain makes a pipe with the older call.
++pipe: 1
+ pipe2: 1
+ poll: 1
+ ppoll: 1
 diff --color -ur a/jail/seccomp/x86_64/rng_device.policy b/jail/seccomp/x86_64/rng_device.policy
 --- a/jail/seccomp/x86_64/rng_device.policy	2026-12-21 15:47:20.658918977 +0100
 +++ b/jail/seccomp/x86_64/rng_device.policy	2026-12-21 15:47:20.695801761 +0100

@@ -1,0 +1,50 @@
+--- a/virtio_gpu/dev.ml	2026-12-21 21:14:30.854106828 +0100
++++ b/virtio_gpu/dev.ml	2026-12-21 21:14:30.864596247 +0100
+@@ -2,7 +2,24 @@
+ 
+ open Types
+ 
+-type pipe = Eio_unix.sink_ty r
++type pipe = Eio_unix.Fd.t
++
++(* cells: this used to import the pipe as a socket. Eio's poll backend, used when the kernel has no
++   io_uring, then writes with sendmsg, which fails on a pipe. Chunks of PIPE_BUF never block once the
++   pipe is writable. *)
++let write_pipe pipe data =
++  Eio_unix.Fd.use_exn "write_pipe" pipe @@ fun fd ->
++  let len = String.length data in
++  let rec aux ofs =
++    if ofs < len then (
++      Eio_unix.await_writable fd;
++      match Unix.single_write_substring fd data ofs (min 4096 (len - ofs)) with
++      | n -> aux (ofs + n)
++      | exception Unix.Unix_error ((EAGAIN | EWOULDBLOCK | EINTR), _, _) -> aux ofs
++      | exception Unix.Unix_error (EPIPE, _, _) -> ()  (* The reader has had enough *)
++    )
++  in
++  aux 0
+ 
+ type image_template = {
+   template_id : Res_handle.t;
+@@ -207,7 +224,7 @@
+     | Unix.{ st_kind = S_FIFO; _ } ->
+       (* Send a pipe *)
+       let fd = Unix.dup ~cloexec:true fd in
+-      let pipe = (Eio_unix.Net.import_socket_stream ~sw:t.sw ~close_unix:true fd :> Eio_unix.sink_ty r) in
++      let pipe = Eio_unix.Fd.of_unix ~sw:t.sw ~close_unix:true fd in
+       let id = Res_handle.next_pipe_id t.last_pipe_id in
+       t.pipe_of_id <- Res_handle.Map.add id pipe t.pipe_of_id;
+       t.last_pipe_id <- id;
+@@ -289,10 +306,10 @@
+     | None -> Fmt.failwith "Unknown pipe with ID %a" Res_handle.pp id
+     | Some pipe ->
+       Log.info (fun f -> f "Got %d bytes of pipe data for ID %a" (String.length data) Res_handle.pp id);
+-      if data <> "" then Eio.Flow.copy_string data pipe;
++      write_pipe pipe data;
+       if hang_up then (
+         t.pipe_of_id <- Res_handle.Map.remove id t.pipe_of_id;
+-        Eio.Flow.close pipe
++        Eio_unix.Fd.close pipe
+       )
+ end
+ 

@@ -37,8 +37,9 @@ Both tested on the real image: two sandboxed guests, no denials, and other progr
 - SELinux: secureblue's `harden_userns` denies user namespaces outside a list of domains. `host/selinux/cells_crosvm.cil`
   adds one domain, `cells_crosvm_t`, for /usr/bin/crosvm only. Its rules come from recorded denials. Access to
   `user_tmp_t` is too broad and goes away when qubes have their own runtime directory.
-- seccomp: hardened_malloc calls getrandom, which crosvm's device filters kill. `nix/crosvm-allow-getrandom.patch`
-  allows that one call; hardened_malloc stays on.
+- seccomp: hardened_malloc calls getrandom, which crosvm's device filters kill. `nix/crosvm-seccomp.patch`
+  allows that one call; hardened_malloc stays on. It also allows `pipe` (pipe2 was allowed already) for the GPU device:
+  without it the first paste in a qube killed the device and all windows of the qube.
 
 ## Guest proxy: wayland-proxy-virtwl
 Tested with foot. sommelier is marked broken in the pinned nixpkgs (failing for over a year).
@@ -56,8 +57,12 @@ tables and disconnects a client on anything unknown or malformed. Tested in seco
 
 - Titles become `[qube] ...` and app_ids `cells.qube....`, including for windows that never set them.
 - Qubes see 11 globals; no dmabuf, activation, shortcut inhibition, primary selection or capture.
-- Clipboard and drag-and-drop are dropped both ways. That includes copy and paste between two windows of the same qube
-  until the clipboard service exists.
+- The proxy is the qube's clipboard: its programs share it, and neither the compositor nor other qubes see it.
+  Drag-and-drop is dropped.
+- Ctrl+Shift+C and Ctrl+Shift+V (`cellctl copy`, `cellctl paste`) move text between qubes: valid UTF-8 up to 1 MB,
+  from and to the focused window's qube, deleted from the host after one paste.
+- Answers to wl_display.sync are delivered last in their batch. wl-copy otherwise fails behind the guest proxy, which
+  splits what the compositor sent together.
 - Not done: its own user, seccomp filter and SELinux domain. It runs as the session user for now.
 - Popups and subsurfaces carry no label of their own.
 
@@ -71,6 +76,7 @@ template. Boots in 1.7 s in plain QEMU; on the host image its window and the tes
 
 - wayland-proxy-virtwl is not packaged in Fedora: `guest/proxy/Containerfile` builds it from a pinned commit, with
   dependencies pinned by an opam repository commit and its checksums.
+- `nix/wayland-proxy-virtwl-pipe.patch`: pasting failed on a kernel without io_uring, which the guest kernel leaves out.
 - Package versions are not pinned: a rebuild takes current Fedora 45 updates.
 - Known gaps: no Compose files, so dead keys do not work; the root image is used directly, not as a reflink copy.
 

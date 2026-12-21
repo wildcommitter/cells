@@ -82,7 +82,7 @@
 (typeattributeset can_change_object_identity (cells_crosvm_t))
 ; vsock to a qube, and standard output to the journal.
 (allow cells_crosvm_t vhost_device_t (chr_file (ioctl open read write)))
-(allow cells_crosvm_t init_t (unix_stream_socket (ioctl)))
+(allow cells_crosvm_t init_t (unix_stream_socket (getattr ioctl read write)))
 
 ; Sockets and state of cellsd.
 (type cells_run_t)
@@ -93,3 +93,7 @@
 (filecon "/run/cells(/.*)?" any (system_u object_r cells_run_t ((s0) (s0))))
 (allow cells_crosvm_t cells_run_t (dir (getattr search)))
 (allow cells_crosvm_t cells_run_t (sock_file (getattr write)))
+; Clipboard data that the host takes out of a qube travels through a pipe of cells-wlproxy.
+; Without this SELinux drops the pipe on its way to crosvm, without a log entry.
+(allow cells_crosvm_t unconfined_t (fd (use)))
+(allow cells_crosvm_t unconfined_t (fifo_file (getattr ioctl read write)))

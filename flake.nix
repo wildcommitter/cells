@@ -11,7 +11,7 @@
         patches = (old.patches or [ ]) ++ [
           ./nix/crosvm-no-host-window.patch
           ./nix/crosvm-no-virtio-wl.patch
-          ./nix/crosvm-allow-getrandom.patch
+          ./nix/crosvm-seccomp.patch
         ];
       });
       wlproxy = pkgs.rustPlatform.buildRustPackage {
@@ -54,7 +54,7 @@
       };
 
       checks.${system}.wlproxy = pkgs.runCommand "wlproxy-test" {
-        nativeBuildInputs = with pkgs; [ sway-unwrapped foot jq wayland-utils wayland-proxy-virtwl wlproxy ];
+        nativeBuildInputs = with pkgs; [ sway-unwrapped foot jq wayland-utils wayland-proxy-virtwl wlproxy wtype wl-clipboard python3 ];
         FONTCONFIG_FILE = pkgs.makeFontsConf { fontDirectories = [ pkgs.dejavu_fonts ]; };
       } "mkdir -p /tmp; HOME=$TMPDIR bash ${./test/wlproxy/run.sh} && touch $out";
 

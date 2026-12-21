@@ -8,7 +8,8 @@ RUN opam init --bare --disable-sandboxing --no-setup git+https://github.com/ocam
     opam switch create cells --packages=ocaml-system
 RUN git init -q /src && cd /src && git fetch -q --depth 1 https://github.com/talex5/wayland-proxy-virtwl aa515e518a9e0de117d3b77b7e9db91aea7dcfbc && \
     git checkout -q FETCH_HEAD && rm -rf ocaml-wayland && opam install --switch=cells --require-checksums --deps-only ./wayland-proxy-virtwl.opam
-RUN cd /src && opam exec --switch=cells -- dune build --release src/main.exe && \
+COPY nix/wayland-proxy-virtwl-pipe.patch /tmp/
+RUN cd /src && patch -p1 < /tmp/wayland-proxy-virtwl-pipe.patch && opam exec --switch=cells -- dune build --release src/main.exe && \
     install -Dm755 _build/default/src/main.exe /out/usr/bin/wayland-proxy-virtwl && \
     opam list --switch=cells --installed --columns=name,version --short > /out/packages.txt
 FROM quay.io/fedora/fedora:45@sha256:074216df519cc535eb1e659be3c9a3f9286f5d178c87bc28f2e366de364261aa AS agent
