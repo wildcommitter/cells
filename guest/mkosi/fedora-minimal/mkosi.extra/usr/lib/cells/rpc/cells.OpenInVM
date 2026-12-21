@@ -1,0 +1,10 @@
+#!/bin/bash
+# In a disposable: show a file, then send it back as it is when the viewer closes.
+set -euo pipefail
+IFS= read -r name
+name=$(basename -- "$name" | LC_ALL=C tr -cd '[:alnum:]._ -' | cut -c1-200)
+[[ -n $name && $name != . && $name != .. ]] || name=file
+dir=$(mktemp -d); file=$dir/$name
+head -c 1073741824 > "$file"
+/usr/lib/cells/open "$file" >&2 < /dev/null
+cat "$file"

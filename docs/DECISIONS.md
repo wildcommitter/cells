@@ -139,3 +139,19 @@ One Rust crate, `cellsd/`. Tested through `cellctl` on the host image, enforcing
 A kernel without KVM hides VMX from programs even when the VMM offers it. Qubes with `nested = true` boot
 `kernels/nested`, which has KVM; ordinary qubes do not carry that code. Tested: /dev/kvm exists in the nested qube.
 The earlier check with the spike guest did not cover this. No hypervisor has been run inside a qube yet.
+
+## Disposables for files and links, split SSH
+- `cells-agent open FILE`: the file goes to a new disposable; when the viewer closes, the file comes back and replaces the
+  original only if it changed (written next to it, then renamed). Up to 1 GB.
+- `cells-agent open-url URL`: http and https only, checked on both sides.
+- Default policy allows both to `@dispvm` without asking: the disposable sees only what it is given. The first qube
+  marked `disposable_template` is the one used; a setting to choose it is still missing.
+- Split SSH: `cells-agent ssh-proxy QUBE` makes `$XDG_RUNTIME_DIR/ssh-agent.sock`; every connection is a call to
+  `cells.SshAgent` in QUBE, so `ask` asks for each use. Off unless a rule allows it.
+- The minimal template has no browser or viewer: files open in `less` in a terminal until fedora-work exists.
+
+## Phase 3 status (2026-12-21)
+Passes on the host image with SELinux and seccomp enforcing: 33 checks through cellctl, covering lifecycle, policy and
+questions, file copy, secure clipboard, disposables, open in disposable, split SSH, private volumes and cleanup.
+Not done: per-qube firewall rules from qube definitions (the mechanism exists), a separate host user per qube,
+resizing private volumes, the remaining cellctl verbs (create, clone, set-netvm, set-label).

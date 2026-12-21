@@ -1,0 +1,3 @@
+#!/bin/sh
+# In the qube that holds the keys. The policy decides who may use them.
+exec cells-agent forward-unix "$XDG_RUNTIME_DIR/ssh-agent.sock"

@@ -1,3 +1,8 @@
-# SERVICE        SOURCE   TARGET   ACTION     First match wins; anything not listed is denied.
-# Put your own rules in a file that sorts before this one.
-cells.Filecopy   @anyvm   @anyvm   ask
+# SERVICE        SOURCE   TARGET    ACTION     First match wins; anything not listed is denied.
+# Put your own rules in a file that sorts before this one, such as 10-mine.policy.
+cells.Filecopy   @anyvm   @anyvm    ask
+# A disposable sees only the file or address it was given, and is gone when it is closed.
+cells.OpenInVM   @anyvm   @dispvm   allow
+cells.OpenURL    @anyvm   @dispvm   allow
+# Split SSH: allow it per qube, for example
+#   cells.SshAgent work vault ask

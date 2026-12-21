@@ -5,12 +5,16 @@
 //! cells-agent call SERVICE TARGET [CMD]   ask another qube for a service; CMD, or this terminal, talks to it
 //! cells-agent copy TARGET FILE...         send files
 //! cells-agent receive                     the cells.Filecopy service
+//! cells-agent open FILE                   view or edit a copy in a new disposable; changes come back
+//! cells-agent open-url URL                open a web address in a new disposable
+//! cells-agent ssh-proxy QUBE              an SSH agent socket here whose keys stay in QUBE
+//! cells-agent forward-unix PATH           the other end: connect the call to a local socket
 //! ```
 use std::{
     env, fs,
     io::{self, Read, Write},
     os::{
-        fd::OwnedFd,
+        fd::{AsFd, OwnedFd},
         unix::{net::UnixStream, process::CommandExt},
     },
     path::{Path, PathBuf},
@@ -36,8 +40,12 @@ fn main() {
         ["call", service, target, ref command @ ..] => call(service, target, command),
         ["copy", target, ref paths @ ..] if !paths.is_empty() => copy(target, paths),
         ["receive"] => receive(),
+        ["open", path] => open_file(path),
+        ["open-url", url] => open_url(url),
+        ["ssh-proxy", qube] => ssh_proxy(qube),
+        ["forward-unix", path] => forward_unix(path),
         _ => {
-            eprintln!("usage: cells-agent serve | call SERVICE TARGET [CMD...] | copy TARGET FILE... | receive");
+            eprintln!("usage: cells-agent serve | call SERVICE TARGET [CMD...] | copy TARGET FILE... | receive\n       | open FILE | open-url URL | ssh-proxy QUBE | forward-unix PATH");
             exit(2);
         }
     };
@@ -121,4 +129,71 @@ fn receive() -> io::Result<()> {
     let home = env::var("HOME").map_err(io::Error::other)?;
     files::receive(&Path::new(&home).join("Incoming"), &source, &mut io::BufReader::new(io::stdin()))?;
     io::stdout().write_all(b"ok\n")
+}
+
+/// Largest file that goes to a disposable and back.
+const MAX_OPEN: u64 = 1 << 30;
+
+fn open_file(path: &str) -> io::Result<()> {
+    let path = fs::canonicalize(path)?;
+    let original = fs::read(&path)?;
+    if original.len() as u64 > MAX_OPEN {
+        return Err(io::Error::other("the file is too large"));
+    }
+    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("file");
+    let mut dispvm = open("cells.OpenInVM", "@dispvm")?;
+    dispvm.write_all(format!("{}\n", name.replace('\n', " ")).as_bytes())?;
+    dispvm.write_all(&original)?;
+    dispvm.shutdown(std::net::Shutdown::Write)?;
+    // Waits until the viewer is closed and the disposable sends the file back.
+    let mut back = Vec::new();
+    (&mut dispvm).take(MAX_OPEN + 1).read_to_end(&mut back)?;
+    if back.is_empty() || back == original || back.len() as u64 > MAX_OPEN {
+        return Ok(());
+    }
+    // Never half-written: a new file next to it, then rename.
+    let new = path.with_file_name(format!(".{name}.cells-new"));
+    fs::write(&new, &back)?;
+    fs::rename(&new, &path)?;
+    eprintln!("cells-agent: {} was changed in the disposable", path.display());
+    Ok(())
+}
+
+fn open_url(url: &str) -> io::Result<()> {
+    if !(url.starts_with("https://") || url.starts_with("http://")) || url.len() > 4096 || url.chars().any(char::is_control) {
+        return Err(io::Error::other("only http and https addresses"));
+    }
+    let mut dispvm = open("cells.OpenURL", "@dispvm")?;
+    dispvm.write_all(format!("{url}\n").as_bytes())?;
+    dispvm.shutdown(std::net::Shutdown::Write)?;
+    // The disposable lives as long as the browser: this returns when it is closed.
+    io::copy(&mut dispvm, &mut io::sink())?;
+    Ok(())
+}
+
+/// Every connection to the socket becomes one call to `qube`, so each use can be asked for.
+fn ssh_proxy(qube: &str) -> io::Result<()> {
+    let runtime = env::var("XDG_RUNTIME_DIR").map_err(io::Error::other)?;
+    let socket = Path::new(&runtime).join("ssh-agent.sock");
+    let _ = fs::remove_file(&socket);
+    let listener = std::os::unix::net::UnixListener::bind(&socket)?;
+    eprintln!("cells-agent: SSH_AUTH_SOCK={}", socket.display());
+    for local in listener.incoming() {
+        let (local, qube) = (local?, qube.to_owned());
+        thread::spawn(move || match open("cells.SshAgent", &qube) {
+            Ok(remote) => {
+                let _ = stream::splice(local, remote);
+            }
+            Err(e) => eprintln!("cells-agent: ssh agent in {qube}: {e}"),
+        });
+    }
+    Ok(())
+}
+
+fn forward_unix(path: &str) -> io::Result<()> {
+    let local = UnixStream::connect(path)?;
+    // stdin and stdout are the same socket from the host.
+    let host = UnixStream::from(io::stdin().as_fd().try_clone_to_owned()?);
+    stream::splice(host, local)?;
+    Ok(())
 }

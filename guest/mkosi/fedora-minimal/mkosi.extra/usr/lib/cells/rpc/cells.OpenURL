@@ -1,0 +1,6 @@
+#!/bin/bash
+# In a disposable: open a web address. The caller checked it; check again, this side is the one at risk.
+set -euo pipefail
+IFS= read -r url
+[[ $url =~ ^https?://[^[:cntrl:][:space:]]+$ && ${#url} -le 4096 ]] || exit 1
+/usr/lib/cells/open "$url" >&2 < /dev/null

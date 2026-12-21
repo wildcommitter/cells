@@ -42,6 +42,21 @@ focus personal; is "nothing to paste yet" "$(cellctl paste 2>&1)" "*nothing was 
 focus work; is "secure copy" "$(cellctl copy 2>&1)" ""
 focus personal; is "secure paste" "$(cellctl paste 2>&1) $(run personal 'timeout 5 wl-paste -n')" " secret"
 focus personal; is "only once" "$(cellctl paste 2>&1)" "*nothing was copied*"
+# Open in a disposable: the viewer's window belongs to the disposable, and closing it ends the disposable.
+run work 'printf "line one\n" > note.txt; setsid cells-agent open note.txt > open.log 2>&1 &'
+for _ in $(seq 100); do [ -n "$(app 'disp[0-9]+')" ] && break; sleep 0.2; done
+is "a file opens in a disposable" "$(niri msg --json windows | jq -r '.[] | select(.app_id | test("^cells\\.disp[0-9]+\\.")) | .title')" "[[]disp*] note.txt"
+niri msg action close-window --id "$(niri msg --json windows | jq -r 'first(.[] | select(.app_id | test("^cells\\.disp")) | .id)')"
+for _ in $(seq 60); do cellctl list | grep -q '^disp' || break; sleep 0.5; done
+is "closing it ends the disposable" "$(cellctl list | grep -c '^disp') $(run work 'cat note.txt')" "0 line one"
+is "only web addresses open" "$(run work 'cells-agent open-url file:///etc/shadow; echo $?')" "*only http*1"
+# Split SSH: the key stays in vault; work may use it after the question is answered.
+run vault 'ssh-keygen -q -t ed25519 -N "" -C vault-key -f .ssh-key && setsid ssh-agent -a $XDG_RUNTIME_DIR/ssh-agent.sock > /dev/null && sleep 0.3 && SSH_AUTH_SOCK=$XDG_RUNTIME_DIR/ssh-agent.sock ssh-add -q .ssh-key 2>&1 && rm .ssh-key' > /dev/null
+run work 'setsid cells-agent ssh-proxy vault > /dev/null 2>&1 &'; sleep 0.5
+run work 'SSH_AUTH_SOCK=$XDG_RUNTIME_DIR/ssh-agent.sock ssh-add -l > ssh.out 2>&1 &' > /dev/null; for _ in $(seq 50); do [ "$(bar)" = 1 ] && break; sleep 0.1; done
+is "using the key asks" "$(pgrep -a swaynag | grep -o 'Allow .*?')" "Allow cells.SshAgent from [[]work] to [[]vault]?"
+touch "$XDG_RUNTIME_DIR/cells-yes"; pkill swaynag; sleep 1.5
+is "and then works, without the key in work" "$(run work 'cat ssh.out; ls ~/.ssh* 2>/dev/null | wc -l')" "*vault-key (ED25519)*0"
 run work 'echo keep > keep; echo x > /var/tmp/root' > /dev/null; is "stop" "$(timeout 60 cellctl stop work 2>&1) $(state work)" " stopped"
 is "home survives a restart, the root does not" "$(run work 'cat keep; ls /var/tmp/root 2>&1')" "keep*No such file*"
 for q in work personal vault lab; do timeout 60 cellctl stop $q & done; wait; sleep 1
