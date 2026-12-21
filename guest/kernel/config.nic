@@ -1,0 +1,8 @@
+# sys-net only: wired drivers for the primary desktop (X550, I226-V) and for QEMU's e1000e.
+CONFIG_ETHERNET=y
+CONFIG_NET_VENDOR_INTEL=y
+CONFIG_PTP_1588_CLOCK=y
+CONFIG_IXGBE=y
+CONFIG_IGC=y
+CONFIG_E1000E=y
+CONFIG_PCIEPORTBUS=y

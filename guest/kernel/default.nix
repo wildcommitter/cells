@@ -1,14 +1,16 @@
-{ pkgs }:
+# fragments: extra config files for a qube with more needs than an app qube.
+{ pkgs, name ? "app", fragments ? [ ] }:
 let
+  parts = [ ./config ] ++ fragments;
   base = pkgs.linuxPackages_latest.kernel;
   configfile = pkgs.stdenv.mkDerivation {
-    name = "cells-guest-kernel-config-${base.version}";
+    name = "cells-guest-kernel-config-${name}-${base.version}";
     inherit (base) src;
     nativeBuildInputs = with pkgs; [ flex bison bc perl python3 ];
     buildPhase = ''
       patchShebangs scripts
       make ARCH=x86_64 allnoconfig
-      ./scripts/kconfig/merge_config.sh -m .config ${./config}
+      ./scripts/kconfig/merge_config.sh -m .config ${toString parts}
       make ARCH=x86_64 olddefconfig
       bad=0
       while read -r line; do
@@ -16,7 +18,7 @@ let
           CONFIG_*) grep -qxF -- "$line" .config || { echo "did not stick: $line"; bad=1; } ;;
           "# CONFIG_"*" is not set") o=''${line#\# }; ! grep -q "^''${o%% *}=" .config || { echo "still set: $line"; bad=1; } ;;
         esac
-      done < ${./config}
+      done < <(cat ${toString parts})
       [ $bad = 0 ]
     '';
     installPhase = "cp .config $out";
