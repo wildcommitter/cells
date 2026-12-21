@@ -12,6 +12,11 @@ RUN cd /src/crosvm && for p in ../patches/*.patch; do patch -p1 < "$p" || exit 1
     CROSVM_USE_SYSTEM_MINIGBM=1 CROSVM_USE_SYSTEM_VIRGLRENDERER=1 \
     cargo build --locked --release --features virgl_renderer -j 12 && \
     install -Dm755 target/release/crosvm /out/usr/bin/crosvm
+COPY nix/cloud-hypervisor-hardened-malloc.patch /src/
+# sys-net's VMM: crosvm does not deliver MSI interrupts from passed-through cards. See docs/DECISIONS.md.
+RUN git init -q /src/ch && cd /src/ch && git fetch -q --depth 1 https://github.com/cloud-hypervisor/cloud-hypervisor 96bd3afd6d618102dcd4ca4782276468bb62f3ab && \
+    git checkout -q FETCH_HEAD && patch -p1 < ../cloud-hypervisor-hardened-malloc.patch && cargo build --locked --release --bin cloud-hypervisor -j 12 && \
+    install -Dm755 target/release/cloud-hypervisor /out/usr/bin/cloud-hypervisor
 COPY wlproxy/ /src/wlproxy/
 RUN cd /src/wlproxy && cargo build --locked --release && \
     install -Dm755 -t /out/usr/bin target/release/cells-wlctx target/release/cells-wlproxy
@@ -27,10 +32,12 @@ COPY --from=build /out/ /
 RUN set -eux; \
     dnf -y install --setopt=install_weak_deps=False niri virglrenderer; \
     for tool in foot swaylock wpctl brightnessctl; do command -v "$tool"; done; \
-    crosvm version; ldd /usr/bin/crosvm /usr/bin/cells-wlctx | { ! grep 'not found'; }; \
+    crosvm version; cloud-hypervisor --version; ldd /usr/bin/crosvm /usr/bin/cloud-hypervisor /usr/bin/cells-wlctx | { ! grep 'not found'; }; \
     niri validate --config /etc/niri/config.kdl; \
     /tmp/build/allow-nested-kvm.sh; \
     semodule -N -X 300 -i /tmp/selinux/cells_crosvm.cil; \
+    systemctl enable cells-net.service cells-sys@sys-net.service cells-sys@sys-firewall.service; \
+    systemctl mask NetworkManager.service NetworkManager-dispatcher.service NetworkManager-wait-online.service; \
     dnf clean all; \
     rm -rf /tmp/build /tmp/selinux /var/log/dnf5.log* /var/lib/dnf /var/cache/libdnf5
 RUN bootc container lint

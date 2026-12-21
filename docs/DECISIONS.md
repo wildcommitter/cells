@@ -79,3 +79,35 @@ Passes in QEMU on the real host image, with SELinux and seccomp enforcing: a Fed
 about its name both open correctly labelled windows on niri. The nested check ran with the spike guest: hidden with
 nesting off, visible with it on. Owed from phase 1: cells-wlproxy and crosvm's main process need their own users and
 confinement (planned with cellsd), and the bootc install path is untested (phase 4).
+
+## Qube network
+`sys-net` (owns the network cards) - `sys-firewall` - app qubes. The host only switches frames.
+
+- Host switch: `host/rootfs/usr/libexec/cells/net`, two bridges without addresses. nftables pins every port to its MAC and
+  IPv4 address; app ports are isolated; no IPv6. `test/net/run.sh` checks it in network namespaces in seconds. Its
+  spoofing and isolation checks were seen to fail with the protections removed.
+- Network cards: a udev rule gives every PCI class 02 device to vfio-pci before its driver loads. NetworkManager is
+  masked, so the host is offline by design. USB network adapters are not covered yet.
+- DNS: qubes ask sys-firewall, which forwards to sys-net. Nothing else on sys-net answers them.
+- Per-qube rules: the host replaces them over vsock (sys-firewall port 5000), all or nothing. A drop also cuts open
+  connections. `test/net/guests.sh` tests the three guests as a chain in plain QEMU.
+- Both network qubes start from a fresh copy of their template and run as the user `cells`.
+
+## sys-net's VMM: Cloud Hypervisor 55
+crosvm does not deliver MSI/MSI-X interrupts from a passed-through card, so the link never comes up; legacy interrupts
+work. Tested with an emulated e1000e: Cloud Hypervisor and QEMU both work in the same setup. Cloud Hypervisor is Rust,
+so it fits the rule for code that handles guest data. Fedora does not package it; the image builds a pinned commit.
+
+- `nix/cloud-hypervisor-hardened-malloc.patch`: its helper threads may call getrandom, and mprotect without PROT_EXEC.
+- systemd confines it: no capabilities, no new privileges, no namespaces, only the kvm, vfio and tun devices.
+  It has no SELinux domain of its own yet (runs as unconfined_service_t).
+- It warns that the legacy VFIO interface will be removed; move to iommufd.
+
+## Phase 2 status (2026-12-21)
+Passes in QEMU on the host image with SELinux and seccomp enforcing (`test/host-boot/run.sh`): work reaches the
+internet and DNS through both qubes, cannot reach sys-net or a listening personal, and a new deny rule applies while it
+runs. The host has no address and no route.
+
+- Not tested: the real X550 and I226-V cards, Wi-Fi (no firmware or driver yet), suspend and resume.
+- `cells_var_lib_t` carries the attributes of ordinary service data, so some confined system services may write qube
+  disks. Tighten in phase 5.

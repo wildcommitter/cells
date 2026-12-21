@@ -1,0 +1,4 @@
+# The host has no network: every PCI network card (class 02) belongs to sys-net.
+# driver_override stops the normal driver from ever binding, and runs before 80-drivers.rules loads it.
+ACTION=="add", SUBSYSTEM=="pci", ATTR{class}=="0x02*", ATTR{driver_override}="vfio-pci", RUN{builtin}+="kmod load vfio-pci"
+SUBSYSTEM=="vfio", KERNEL!="vfio", GROUP="cells", MODE="0660"

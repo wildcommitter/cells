@@ -1,0 +1,11 @@
+[Unit]
+Description=Test: network ports for the app qubes (cellsd will do this)
+Requires=cells-net.service
+After=cells-net.service
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/cells/net attach cells-down ct-work 02:ce:11:01:00:0a 10.137.1.10 leaf tester
+ExecStart=/usr/libexec/cells/net attach cells-down ct-personal 02:ce:11:01:00:0b 10.137.1.11 leaf tester
+[Install]
+WantedBy=multi-user.target

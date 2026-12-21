@@ -8,7 +8,8 @@ RUN set -eux; cd /usr/share/cells-test; \
     printf 'include "/etc/niri/config.kdl"\nspawn-at-startup "/usr/share/cells-test/probe.sh"\n' > "$home/.config/niri/config.kdl"; \
     chown -R tester: "$home"; \
     printf '[Autologin]\nUser=tester\nSession=niri.desktop\n' > /etc/sddm.conf.d/99-test.conf; \
-    cp cells-test.* /usr/lib/systemd/system/; systemctl enable cells-test.service; \
-    install -d -o tester -g tester /var/lib/cells; mv guest/fedora.raw /var/lib/cells/work.img; chown tester: /var/lib/cells/work.img; \
+    cp cells-test*.service /usr/lib/systemd/system/; systemctl enable cells-test.service; \
+    install -d /var/lib/cells/templates /usr/lib/cells/kernels; mv guest/templates/*.raw /var/lib/cells/templates/; mv guest/kernels/* /usr/lib/cells/kernels/; \
+    install -d -o tester -g tester /var/lib/cells/test; systemctl enable cells-test-taps.service; \
     : > crosvm-args; \
     if [ "$PERMISSIVE" = 1 ]; then mkdir -p /usr/share/policy; mv seccomp /usr/share/policy/crosvm; echo --seccomp-log-failures --seccomp-policy-dir /usr/share/policy/crosvm > crosvm-args; echo '(typepermissive cells_crosvm_t)' > /tmp/cells_permissive.cil; semodule -N -i /tmp/cells_permissive.cil; fi

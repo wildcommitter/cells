@@ -1,9 +1,12 @@
 #!/usr/bin/bash
 # Root side: wait for the session probe (or give up), then send everything over ttyS1.
-for _ in $(seq 60); do [ -e /tmp/out/done ] && break; sleep 1; done
+for _ in $(seq 90); do [ -e /tmp/out/done ] && break; sleep 1; done
 mkdir -p /run/results; cp /tmp/out/* /run/results/ 2>/dev/null
 cd /run/results || exit 1
 { getenforce; cat /proc/cmdline; for m in kvm_intel kvm_amd; do cat /sys/module/$m/parameters/nested 2>/dev/null; done; uptime; systemctl --failed --no-legend; } > host.txt
+{ for d in /sys/bus/pci/devices/*; do [[ $(< $d/class) == 0x02* ]] && echo "NIC ${d##*/} driver=$(basename "$(readlink $d/driver)")"; done
+  echo "HOST-ADDRESSES: $(ip -br addr | awk '$1 != "lo" && $3 != "" {print}' | tr '\n' ';')"; echo "HOST-ROUTES: $(ip route; ip -6 route | grep -v '^\(fe80\|::1\|multicast\)')"
+  ls -lZ /dev/vfio; systemctl status --no-pager -n 25 cells-net 'cells-sys@*' cells-test-taps; } > net.txt 2>&1
 { ausearch -m avc,user_avc -ts boot 2>/dev/null || journalctl -b -k -g 'avc:' --no-pager; } > avc.txt
 ausearch -m seccomp -ts boot > seccomp.txt 2>&1
 journalctl -b --no-pager > journal.txt

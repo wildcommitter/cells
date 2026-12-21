@@ -1,0 +1,13 @@
+#!/usr/bin/bash
+set -euo pipefail
+# sys-net gets every network card the host set aside for it (see 05-cells-nic.rules).
+# Cloud Hypervisor, not crosvm: see docs/DECISIONS.md.
+cards=()
+for dev in /sys/bus/pci/drivers/vfio-pci/0000:*; do
+  [ -e "$dev/class" ] && [[ $(< "$dev/class") == 0x02* ]] && cards+=("path=$(realpath "$dev")")
+done
+[ ${#cards[@]} -gt 0 ] || { echo "sys-net: no network card available" >&2; exit 1; }
+exec /usr/bin/cloud-hypervisor --cpus boot=1 --memory size=384M --seccomp true \
+  --device "${cards[@]}" --net tap=ct-net-up,mac=02:ce:11:00:00:01 \
+  --disk path=/var/lib/cells/run/sys-net.img,image_type=raw --serial tty --console off \
+  --kernel /usr/lib/cells/kernels/net --cmdline "console=ttyS0 root=/dev/vda1 rw panic=-1"

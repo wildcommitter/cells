@@ -1,0 +1,37 @@
+diff --git a/virtio-devices/src/seccomp_filters.rs b/virtio-devices/src/seccomp_filters.rs
+index 8e53ff3..7a04de8 100644
+--- a/virtio-devices/src/seccomp_filters.rs
++++ b/virtio-devices/src/seccomp_filters.rs
+@@ -390,6 +390,8 @@ fn virtio_thread_common() -> Vec<(i64, Vec<SeccompRule>)> {
+         (libc::SYS_fcntl, vec![]),
+         (libc::SYS_futex, vec![]),
+         (libc::SYS_getpid, vec![]),
++        // cells: hardened_malloc, preloaded on secureblue.
++        (libc::SYS_getrandom, vec![]),
+         (libc::SYS_gettid, vec![]),
+         (libc::SYS_madvise, vec![]),
+         (libc::SYS_mmap, vec![]),
+diff --git a/vmm/src/seccomp_filters.rs b/vmm/src/seccomp_filters.rs
+index 3d677db..3ad1454 100644
+--- a/vmm/src/seccomp_filters.rs
++++ b/vmm/src/seccomp_filters.rs
+@@ -597,7 +597,19 @@ fn create_serial_manager_ioctl_seccomp_rule() -> Result<Vec<SeccompRule>, Backen
+ fn common_thread_rules() -> Result<Vec<(i64, Vec<SeccompRule>)>, BackendError> {
+     Ok(vec![
+         (libc::SYS_getpid, vec![]),
++        // cells: hardened_malloc, preloaded on secureblue, needs getrandom and mprotect
++        // in every thread. mprotect may not make memory executable.
++        (libc::SYS_getrandom, vec![]),
+         (libc::SYS_gettid, vec![]),
++        (
++            libc::SYS_mprotect,
++            or![and![Cond::new(
++                2,
++                ArgLen::Dword,
++                MaskedEq(libc::PROT_EXEC as u64),
++                0
++            )?]],
++        ),
+         (libc::SYS_read, vec![]),
+         (libc::SYS_rt_sigaction, vec![]),
+         (libc::SYS_rt_sigprocmask, vec![]),
