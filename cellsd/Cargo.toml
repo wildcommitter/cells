@@ -9,3 +9,4 @@ name = "cells"
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 toml = "0.9"
+vsock = "0.5"
