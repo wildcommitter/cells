@@ -1,6 +1,14 @@
 # secureblue Sway image: the smallest Wayland desktop it ships (it has no niri image).
+# Check its signature before changing the digest; see docs/DECISIONS.md.
 FROM ghcr.io/secureblue/sericea-main-hardened@sha256:ffacfadbc7be9ce9f44beafa5b6ce65a18dcb18d55c6432182cfb3d9eff70c6e
 
 COPY build/ /tmp/build/
-RUN /tmp/build/allow-nested-kvm.sh && rm -r /tmp/build
+COPY rootfs/ /
+RUN set -eux; \
+    dnf -y install --setopt=install_weak_deps=False niri; \
+    for tool in foot swaylock wpctl brightnessctl; do command -v "$tool"; done; \
+    niri validate --config /etc/niri/config.kdl; \
+    /tmp/build/allow-nested-kvm.sh; \
+    dnf clean all; \
+    rm -rf /tmp/build /var/log/dnf5.log* /var/lib/dnf /var/cache/libdnf5
 RUN bootc container lint

@@ -7,6 +7,9 @@
     let
       system = "x86_64-linux";
       pkgs = nixpkgs.legacyPackages.${system};
+      crosvm = pkgs.crosvm.overrideAttrs (old: {
+        patches = (old.patches or [ ]) ++ [ ./nix/crosvm-no-host-window.patch ];
+      });
       wlproxy = pkgs.rustPlatform.buildRustPackage {
         pname = "wlproxy";
         version = "0.1.0";
@@ -14,11 +17,11 @@
         cargoLock.lockFile = ./wlproxy/Cargo.lock;
         meta.mainProgram = "cells-wlctx";
       };
-      spike = import ./test/spike-display { inherit nixpkgs pkgs system wlproxy; };
+      spike = import ./test/spike-display { inherit nixpkgs pkgs system wlproxy crosvm; };
     in
     {
       packages.${system} = {
-        inherit wlproxy;
+        inherit wlproxy crosvm;
         # Throwaway phase-1 spike; not part of the product. See docs/DECISIONS.md.
         spike-display-vm = spike.vm;
       };
@@ -32,9 +35,9 @@
       devShells.${system}.default = pkgs.mkShell {
         packages = with pkgs; [
           cargo rustc clippy rustfmt
-          crosvm cloud-hypervisor virtiofsd passt
+          cloud-hypervisor virtiofsd passt
           mkosi cosign skopeo just jq
-        ];
+        ] ++ [ crosvm ];
       };
     };
 }

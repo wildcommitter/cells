@@ -1,6 +1,6 @@
 # Spike: does crosvm cross-domain + wayland-proxy-virtwl put a guest window on niri?
 # L1 = QEMU guest running niri. L2 = crosvm guest running foot. Real templates use mkosi, not this.
-{ nixpkgs, pkgs, system, wlproxy }:
+{ nixpkgs, pkgs, system, wlproxy, crosvm }:
 let
   inherit (pkgs) lib;
   kernel = pkgs.linuxPackages_latest.kernel;
@@ -27,6 +27,7 @@ let
     # Bind over the store last: everything needed before this lives in the initrd.
     mount -t squashfs -o ro /dev/vda /nix/store || echo "L2: store mount failed"
     export XDG_RUNTIME_DIR=/run/user
+    if grep -qwE 'vmx|svm' /proc/cpuinfo; then echo 'L2-VMX: VISIBLE'; else echo 'L2-VMX: HIDDEN'; fi
     ${pkgs.wayland-proxy-virtwl}/bin/wayland-proxy-virtwl --virtio-gpu --tag="[work] " \
       --wayland-display=wayland-1 -- ${pkgs.coreutils}/bin/env WAYLAND_DISPLAY=wayland-1 ${session}
     echo "L2: proxy exited $?"
@@ -48,22 +49,36 @@ let
 
   probe = pkgs.writeShellScript "l1-probe" ''
     mkdir -p /tmp/out; exec >/tmp/out/l1.log 2>&1
-    sock=$XDG_RUNTIME_DIR/cells-work
-    ${wlproxy}/bin/cells-wlctx "$sock" work \
-      ${pkgs.crosvm}/bin/crosvm run --disable-sandbox --cpus 2 --mem 1024 \
-      --gpu=backend=virglrenderer,context-types=cross-domain,displays=[[hidden=true]] \
-      --wayland-sock "$sock" --block path=${store},ro=true \
-      --serial type=file,path=/tmp/out/l2.log,hardware=serial,num=1,console=true \
-      --initrd ${initrd}/initrd -p "console=ttyS0 rdinit=/init panic=-1" \
-      ${kernel}/bzImage >/tmp/out/crosvm.log 2>&1 &
-    vm=$!
-    for i in $(seq 25); do
-      niri msg --json windows > /tmp/out/windows.json
-      grep -q terminal /tmp/out/windows.json && break
-      kill -0 $vm || break
-      sleep 1
+    sock=$XDG_RUNTIME_DIR/cells-off
+    windows() { niri msg --json windows | tee /tmp/out/windows.json | grep -o '"title":"\[work\] terminal"' | wc -l; }
+    start() { # start NAME NESTED_MODE [CROSVM_OPTION]...
+      local name=$1 mode=$2; shift 2
+      ${wlproxy}/bin/cells-wlctx "$XDG_RUNTIME_DIR/cells-$name" "$name" \
+        ${crosvm}/bin/crosvm run "$@" --nested mode=$mode --cpus 2 --mem 1024 \
+        --gpu=backend=virglrenderer,context-types=cross-domain \
+        --wayland-sock "$XDG_RUNTIME_DIR/cells-$name" --block path=${store},ro=true \
+        --serial type=file,path=/tmp/out/l2-$name.log,hardware=serial,num=1,console=true \
+        --initrd ${initrd}/initrd -p "console=ttyS0 rdinit=/init panic=-1" \
+        ${kernel}/bzImage >/tmp/out/crosvm-$name.log 2>&1 &
+    }
+    grep -qw vmx /proc/cpuinfo && echo "L1-VMX: VISIBLE"
+    start off off; start on on
+    for i in $(seq 15); do [ "$(windows)" = 2 ] && break; sleep 1; done
+    echo "SANDBOXED WINDOWS: $(windows)/2 after $i s"
+    # crosvm renames its device processes, so walk the children instead of matching names.
+    # Seccomp 2 = filtered. A user namespace other than ours means the device is jailed.
+    echo "own userns: $(readlink /proc/self/ns/user)"
+    for main in $(pgrep -x crosvm); do
+      for p in $main $(pgrep -P $main); do
+        echo "PROC parent=$main $(tr '\n\t' '  ' < /proc/$p/status | grep -oE '^Name: +[^ ]+|NoNewPrivs: [0-9]|Seccomp: [0-9]|CapEff: [0-9a-f]+' | tr '\n' ' ') userns=$(readlink /proc/$p/ns/user || echo unreadable)"
+      done
     done
-    echo "waited $i s"; sleep 3
+    if [ "$(windows)" = 0 ]; then
+      start plain off --disable-sandbox; sock=$XDG_RUNTIME_DIR/cells-plain
+      for i in $(seq 12); do [ "$(windows)" -ge 1 ] && break; sleep 1; done
+      echo "UNSANDBOXED CONTROL: $(windows)/1"
+    fi
+    sleep 2
     grim /tmp/out/screen.png
     # Same tool on both sockets, so a denial means the restriction and not a broken socket.
     for d in "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" "$sock"; do

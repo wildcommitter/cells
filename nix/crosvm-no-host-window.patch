@@ -1,0 +1,29 @@
+--- a/src/crosvm/sys/linux/gpu.rs	2026-12-21 14:51:41.265093006 +0100
++++ b/src/crosvm/sys/linux/gpu.rs	2026-12-21 14:51:41.293020564 +0100
+@@ -124,23 +124,9 @@
+     gpu_params.allow_implicit_render_server_exec =
+         gpu_params.allow_implicit_render_server_exec && !is_sandboxed;
+ 
+-    let mut display_backends = vec![
+-        virtio::DisplayBackend::X(cfg.x_display.clone()),
+-        virtio::DisplayBackend::Stub,
+-    ];
+-
+-    #[cfg(feature = "android_display")]
+-    if let Some(service_name) = &cfg.android_display_service {
+-        display_backends.insert(0, virtio::DisplayBackend::Android(service_name.to_string()));
+-    }
+-
+-    // Use the unnamed socket for GPU display screens.
+-    if let Some(socket_path) = cfg.wayland_socket_paths.get("") {
+-        display_backends.insert(
+-            0,
+-            virtio::DisplayBackend::Wayland(Some(socket_path.to_owned())),
+-        );
+-    }
++    // cells: qubes show windows only through cross-domain and the filtering proxy.
++    // Never let a guest scanout open a window on the host compositor.
++    let display_backends = vec![virtio::DisplayBackend::Stub];
+ 
+     let dev = virtio::Gpu::new(
+         exit_evt_wrtube
