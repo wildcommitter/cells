@@ -3,5 +3,8 @@ MACAddress=02:ce:11:00:00:02
 [Network]
 Address=10.137.0.2/24
 Gateway=10.137.0.1
-LinkLocalAddressing=no
+# Made from the MAC: the host lets no other through.
+Address=fdce:1102:137::ce:11ff:fe00:2/64
+Gateway=fdce:1102:137::1
+LinkLocalAddressing=ipv6
 IPv6AcceptRA=no

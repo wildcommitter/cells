@@ -6,7 +6,7 @@ run() { timeout 45 cellctl run "$@" 2>&1; }
 state() { cellctl list | awk -v n="$1" '$1 == n {print $2}'; }
 app() { niri msg --json windows | jq -r --arg q "$1" '.[] | select(.app_id | startswith("cells.\($q).")) | "\(.title)|\(.app_id)"'; }
 bar() { niri msg --json layers | jq -r '.[].namespace' | grep -c swaynag; }
-is "first boot unpacked the templates" "$(ls /var/lib/cells/templates | tr '\n' ' ')" "debian-minimal.raw fedora-dvm.raw fedora-minimal.raw fedora-work.raw sys-firewall.raw sys-net.raw "
+is "first boot unpacked the templates" "$(ls /var/lib/cells/templates | tr '\n' ' ')" "debian-minimal.raw fedora-dvm.raw fedora-minimal.raw fedora-work.raw sys-bridge.raw sys-firewall.raw sys-net.raw "
 is "and defined the standard qubes, keeping the test's own work" "$(ls /etc/cells/qubes.d | grep -c default-dvm) $(grep -c fedora-work /etc/cells/qubes.d/work.toml)" "1 1"
 is "programs cannot make user namespaces" "$(unshare -U true 2>&1 && echo yes || echo no)" "*no"
 for _ in $(seq 100); do cellctl list > /dev/null 2>&1 && break; sleep 0.1; done
@@ -108,8 +108,17 @@ is "remove keeps nothing but the home" "$(cellctl remove bank 2>&1 | grep -c rem
 for q in work personal vault lab deb; do timeout 60 cellctl stop $q & done; wait; sleep 1
 is "stopping all leaves nothing running" "$(cellctl list | grep -c running)" 0
 for _ in $(seq 40); do cellctl list | grep -q '^disp' || break; sleep 0.5; done
-is "no ports or channels are left" "$(ls /sys/class/net | grep -c ct-q) $(ls /run/cells/windows | wc -l) $(pgrep -c cells-wlproxy)" "0 0 0"
+is "no ports or channels are left" "$(ls /sys/class/net | grep -cE 'ct-(q|b[0-9])') $(ls /run/cells/windows | wc -l) $(pgrep -c cells-wlproxy)" "0 0 0"
 is "clone copies a stopped qube with its home" "$(cellctl clone work work2 2>&1) $(run work2 'uname -n; cat keep')" "cloned work to work2 with id 17 work2*keep"
 timeout 60 cellctl stop work2 > /dev/null 2>&1
+# The lab network. A refused connection proves that the other qube answered.
+lab_ip() { run "$1" 'for i in $(seq 40); do a=$(ip -4 -o addr show '"$2"' | grep -o "10\.138\.[0-9.]*" | head -1); [ -n "$a" ] && break; sleep 0.5; done; echo $a'; }
+is "create two lab qubes" "$(cellctl create lab1 fedora-minimal red bridge=on 2>&1) $(cellctl create lab2 debian-minimal red bridge=on network=on 2>&1)" "created lab1 with id 18 created lab2 with id 19"
+is "each gets its own address by DHCP" "$(lab_ip lab1 eth0) $(lab_ip lab2 eth1)" "10.138.0.18 10.138.0.19"
+is "they reach each other" "$(run lab1 'timeout 3 bash -c "exec 3<>/dev/tcp/10.138.0.19/9" 2>&1')" "*Connection refused*"
+is "and over IPv6, by SLAAC" "$(run lab1 'for i in $(seq 20); do ip -6 -o addr show eth0 | grep -q fdce && break; sleep 0.5; done; timeout 3 bash -c "exec 3<>/dev/tcp/fdce:1102:138::ce:11ff:fe02:13/9" 2>&1')" "*Connection refused*"
+is "lab1 has no way out, lab2 keeps its own" "$(run lab1 'ip route show default | wc -l') $(run lab2 'ip route show default')" "0 default via 10.137.1.1 dev eth0*"
+for q in lab1 lab2; do timeout 60 cellctl stop $q > /dev/null 2>&1; done
+is "stopping them frees their lab ports" "$(ls /sys/class/net | grep -cE 'ct-b[0-9]')" 0
 niri msg action screenshot-screen --path /tmp/out/screen.png -d false > /dev/null 2>&1
 touch /tmp/out/done

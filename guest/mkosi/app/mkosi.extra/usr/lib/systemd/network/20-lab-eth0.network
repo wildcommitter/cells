@@ -1,0 +1,25 @@
+# The card on the lab network; the host names it on the kernel command line. Only addresses are taken from the lab:
+# a route or DNS server from there could pull this qube's other traffic into it.
+[Match]
+Name=eth0
+KernelCommandLine=cells.bridge=eth0
+[Network]
+DHCP=ipv4
+LinkLocalAddressing=ipv6
+IPv6AcceptRA=yes
+[DHCPv4]
+ClientIdentifier=mac
+UseDNS=no
+UseNTP=no
+UseHostname=no
+UseDomains=no
+UseRoutes=no
+UseGateway=no
+[IPv6AcceptRA]
+# The address comes from the MAC, so it stays the same.
+Token=eui64
+DHCPv6Client=no
+UseDNS=no
+UseDomains=no
+UseGateway=no
+UseRoutePrefix=no

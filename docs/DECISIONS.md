@@ -90,7 +90,7 @@ confinement (planned with cellsd), and the bootc install path is untested (phase
 `sys-net` (owns the network cards) - `sys-firewall` - app qubes. The host only switches frames.
 
 - Host switch: `host/rootfs/usr/libexec/cells/net`, two bridges without addresses. nftables pins every port to its MAC and
-  IPv4 address; app ports are isolated; no IPv6. `test/net/run.sh` checks it in network namespaces in seconds. Its
+  IPv4 and IPv6 addresses; app ports are isolated. `test/net/run.sh` checks it in network namespaces in seconds. Its
   spoofing and isolation checks were seen to fail with the protections removed.
 - Network cards: a udev rule gives every PCI class 02 device to vfio-pci before its driver loads. NetworkManager is
   masked, so the host is offline by design. USB network adapters are not covered yet.
@@ -98,6 +98,31 @@ confinement (planned with cellsd), and the bootc install path is untested (phase
 - Per-qube rules: the host replaces them over vsock (sys-firewall port 5000), all or nothing. A drop also cuts open
   connections. `test/net/guests.sh` tests the three guests as a chain in plain QEMU.
 - Both network qubes start from a fresh copy of their template and run as the user `cells`.
+
+## IPv6 in the qube network
+- Addresses: private prefix fdce:1102:137::/48, subnet 0 between the network qubes, subnet 1 for app qubes.
+  sys-firewall announces it and qubes make their own address by SLAAC from their MAC, so the host knows it beforehand
+  and pins it like the IPv4 one. False neighbour announcements, router announcements and redirects from qubes are dropped.
+- Way out: sys-firewall and sys-net each masquerade, as with IPv4. sys-net takes the address the network offers (SLAAC or
+  DHCPv6). NAT66 is unusual, but keeps both protocols alike and works with any provider that gives a single /64.
+- Programs that can choose use IPv4, because the qube's own IPv6 address is a private one.
+- Firewall rules that name neither protocol ("tcp dport 25 drop") apply to both. Rules with `ip` or `icmp` apply to
+  IPv4 only, with `ip6` or `icmpv6` to IPv6 only: to block a server, block both of its addresses.
+- DNS is still asked over IPv4.
+- Tested in an emulated VM with Ubuntu 24.04's kernel and systemd-networkd, with namespaces for qubes. Not yet with our own
+  kernels and templates.
+
+## Lab network
+`bridge = true` adds a card on a third host bridge, `cells-lab`, for labs. Ports there are not isolated or pinned: any MAC,
+address and protocol, IPv6 included, so nested VMs and a lab's own servers work. The host still has no address on it.
+- `sys-bridge`, a small crosvm qube, only serves DHCP and IPv6 router advertisements (systemd-networkd). A qube, not dnsmasq on the host: the host
+  parses no guest packets. It starts with the first qube that needs it.
+- Fixed leases: qube ID is always 10.138.0.ID. Unknown MACs get an address from 10.138.1.0 up.
+- IPv6 by SLAAC from the private prefix fdce:1102:138::/64. Templates make the address from the MAC: qube ID gets
+  fdce:1102:138::ce:11ff:fe02:XX, where XX is ID in hexadecimal. sys-bridge is ::1.
+- No router or DNS server is offered, and templates ignore them if another machine in the lab offers one. So a qube
+  with `network` too keeps its way out through sys-firewall. Such a qube links both networks if its owner routes there.
+- One lab network for all: every qube with `bridge = true` is in the same one.
 
 ## sys-net's VMM: Cloud Hypervisor 55
 crosvm does not deliver MSI/MSI-X interrupts from a passed-through card, so the link never comes up; legacy interrupts
@@ -252,7 +277,7 @@ Not done: SELinux domains of their own for Cloud Hypervisor, QEMU and cells-wlpr
 
 ## An SELinux category per qube
 As sVirt does for libvirt: qube ID runs as `cells_crosvm_t:s0:cID`, and cellsd gives its disks (`cells_image_t`) and
-window socket (`cells_window_t`) the same category at every start. sys-firewall has category 2; qube ids start at 10.
+window socket (`cells_window_t`) the same category at every start. sys-firewall has category 2, sys-bridge 3; qube ids start at 10.
 One category is enough, because running qubes never share an id. `/usr/libexec/cells/qube` sets the level with runcon
 and the qube does not start if that fails.
 - Fedora checks categories only for types with the attribute `mcs_constrained_type`. Without it nothing is enforced.

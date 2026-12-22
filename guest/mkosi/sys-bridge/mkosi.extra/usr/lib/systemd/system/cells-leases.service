@@ -1,0 +1,11 @@
+[Unit]
+Description=Leases of the lab network
+DefaultDependencies=no
+Before=systemd-networkd.service
+After=local-fs.target
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/cells/leases /run/systemd/network
+[Install]
+RequiredBy=systemd-networkd.service

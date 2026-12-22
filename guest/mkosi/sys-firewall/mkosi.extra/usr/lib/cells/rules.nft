@@ -5,13 +5,19 @@ table inet cells {
     iifname "lo" accept
     ct state established,related accept
     iifname "down0" icmp type echo-request limit rate 10/second accept
+    # IPv6 cannot work without these.
+    icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert } ip6 hoplimit 255 accept
+    iifname "down0" icmpv6 type nd-router-solicit ip6 hoplimit 255 accept
+    iifname "down0" icmpv6 type echo-request limit rate 10/second accept
   }
   chain forward {
     type filter hook forward priority filter; policy drop;
     # DNS that qubes send to their gateway goes to sys-net; nothing else may reach qube networks.
     iifname "down0" oifname "up0" ct status dnat accept
     ip daddr 10.137.0.0/16 iifname "down0" drop
+    ip6 daddr fdce:1102:137::/48 iifname "down0" drop
     iifname "down0" oifname "up0" ip saddr 10.137.1.0/24 accept
+    iifname "down0" oifname "up0" ip6 saddr fdce:1102:137:1::/64 accept
     iifname "up0" oifname "down0" ct state established,related accept
   }
   chain prerouting {

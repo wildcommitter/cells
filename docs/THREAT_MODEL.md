@@ -28,8 +28,10 @@ read the clipboard of other qubes, or use another qube's services without permis
 
 ## About the same
 - Network: app qubes reach the network only through sys-firewall and sys-net; the host has no address on any interface
-  (tested: no address, no route). The host switch pins each port to its MAC and IPv4 address and isolates app ports
+  (tested: no address, no route). The host switch pins each port to its MAC, IPv4 and IPv6 addresses and isolates app ports
   (tested, and the tests were seen to fail with the protections removed).
+- The lab network is the exception, by choice: qubes with `bridge = true` reach each other freely there, and can pretend
+  to be one another. It touches neither the host nor the other network.
 - Calls between qubes: the host identifies the caller by its vsock CID, which the kernel sets; policy is first-match,
   default deny, and an error in it denies everything; `ask` uses an overlay that qubes cannot draw on (tested).
 - Clipboard: per qube; text crosses only with Ctrl+Shift+C and Ctrl+Shift+V, once (tested).

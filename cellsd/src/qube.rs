@@ -1,5 +1,10 @@
 //! Qube definitions: one TOML file per qube, `/etc/cells/qubes.d/NAME.toml`.
-use std::{collections::BTreeMap, fs, net::Ipv4Addr, path::Path};
+use std::{
+    collections::BTreeMap,
+    fs,
+    net::{Ipv4Addr, Ipv6Addr},
+    path::Path,
+};
 
 use serde::{Deserialize, Serialize};
 
@@ -46,6 +51,9 @@ pub struct Qube {
     /// Attached to sys-firewall when true; no network card at all when false.
     #[serde(default)]
     pub network: bool,
+    /// Attached to the lab network of sys-bridge, next to `network` or without it. Qubes there reach each other freely.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub bridge: bool,
     #[serde(default = "default_memory")]
     pub memory: u32,
     #[serde(default = "default_vcpus")]
@@ -108,6 +116,10 @@ pub const DISPOSABLE_IDS: std::ops::RangeInclusive<u8> = 200..=250;
 pub fn address(id: u8) -> Ipv4Addr {
     Ipv4Addr::new(10, 137, 1, id)
 }
+/// The qube makes this one itself, from its MAC; the host lets no other through (libexec/cells/net).
+pub fn address6(id: u8) -> Ipv6Addr {
+    Ipv6Addr::new(0xfdce, 0x1102, 0x137, 1, 0xce, 0x11ff, 0xfe01, id.into())
+}
 pub fn mac(id: u8) -> String {
     format!("02:ce:11:01:00:{id:02x}")
 }
@@ -117,6 +129,17 @@ pub fn cid(id: u8) -> u32 {
 /// Names of interfaces are limited to 15 bytes, so they carry the id and not the name.
 pub fn tap(id: u8) -> String {
     format!("ct-q{id}")
+}
+
+/// The same three for the lab network. sys-bridge leases these addresses by MAC, so they never change either.
+pub fn lab_address(id: u8) -> Ipv4Addr {
+    Ipv4Addr::new(10, 138, 0, id)
+}
+pub fn lab_mac(id: u8) -> String {
+    format!("02:ce:11:02:00:{id:02x}")
+}
+pub fn lab_tap(id: u8) -> String {
+    format!("ct-b{id}")
 }
 
 /// Names end up in paths, unit names, window titles and policy files.
@@ -139,11 +162,20 @@ pub fn valid_rule(rule: &str) -> bool {
         && words.iter().filter(|w| matches!(**w, "accept" | "drop" | "reject" | "jump" | "goto" | "queue")).count() == 1
 }
 
-/// The rules sys-firewall gets for all qubes, one per line, each limited to the qube's own address.
+/// The rules sys-firewall gets for all qubes, one per line, each limited to the qube's own addresses. A rule that names
+/// neither IPv4 nor IPv6 applies to both: "tcp dport 25 drop" must not leave IPv6 open.
 pub fn firewall_rules<'a>(qubes: impl IntoIterator<Item = &'a Qube>) -> Vec<String> {
     let mut rules = Vec::new();
     for qube in qubes.into_iter().filter(|q| q.network) {
-        rules.extend(qube.firewall.iter().map(|r| format!("ip saddr {} {r}", address(qube.id))));
+        for rule in &qube.firewall {
+            let names = |words: &[&str]| rule.split_whitespace().any(|w| words.contains(&w));
+            if !names(&["ip6", "icmpv6"]) {
+                rules.push(format!("ip saddr {} {rule}", address(qube.id)));
+            }
+            if !names(&["ip", "icmp", "arp"]) {
+                rules.push(format!("ip6 saddr {} {rule}", address6(qube.id)));
+            }
+        }
     }
     rules
 }
@@ -232,7 +264,7 @@ mod tests {
     #[test]
     fn defaults_are_the_safe_choices() {
         let q = parse("work", WORK).unwrap();
-        assert!(!q.network && !q.nested && !q.autostart && !q.disposable_template);
+        assert!(!q.network && !q.bridge && !q.nested && !q.autostart && !q.disposable_template);
         assert_eq!((address(q.id).to_string(), mac(q.id), cid(q.id)), ("10.137.1.10".into(), "02:ce:11:01:00:0a".into(), 1010));
     }
 
@@ -269,7 +301,14 @@ mod tests {
     #[test]
     fn firewall_rules_stay_single_rules_for_their_own_qube() {
         let q = parse("work", &format!("{WORK}network = true\nfirewall = [\"tcp dport 25 drop\", \"ip daddr 192.168.0.0/16 reject\"]\n")).unwrap();
-        assert_eq!(firewall_rules([&q]), ["ip saddr 10.137.1.10 tcp dport 25 drop", "ip saddr 10.137.1.10 ip daddr 192.168.0.0/16 reject"]);
+        let expected = [
+            "ip saddr 10.137.1.10 tcp dport 25 drop",
+            "ip6 saddr fdce:1102:137:1:ce:11ff:fe01:a tcp dport 25 drop",
+            "ip saddr 10.137.1.10 ip daddr 192.168.0.0/16 reject",
+        ];
+        assert_eq!(firewall_rules([&q]), expected);
+        let q = parse("work", &format!("{WORK}network = true\nfirewall = [\"ip6 daddr 2001:db8::/32 drop\"]\n")).unwrap();
+        assert_eq!(firewall_rules([&q]), ["ip6 saddr fdce:1102:137:1:ce:11ff:fe01:a ip6 daddr 2001:db8::/32 drop"]);
         for bad in ["tcp dport 25", "drop; flush ruleset", "accept\naccept", "accept comment \"x\"", "drop accept", "jump x drop", "DROP", ""] {
             assert!(!valid_rule(bad), "{bad:?}");
         }
@@ -315,7 +354,15 @@ mod tests {
     }
 
     #[test]
+    fn the_lab_network_is_apart_from_the_other() {
+        let q = parse("lab", &format!("{WORK}bridge = true\n")).unwrap();
+        assert!(q.bridge && !q.network);
+        assert_eq!(parse("lab", &to_toml(&q)).unwrap(), q);
+        assert_eq!((lab_address(10).to_string(), lab_mac(10), lab_tap(10)), ("10.138.0.10".into(), "02:ce:11:02:00:0a".into(), "ct-b10".into()));
+    }
+
+    #[test]
     fn tap_names_fit() {
-        assert!(tap(250).len() <= 15);
+        assert!(tap(250).len() <= 15 && lab_tap(250).len() <= 15);
     }
 }
