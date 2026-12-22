@@ -134,6 +134,7 @@ is "it starts without an agent" "$(timeout 60 cellctl start full 2>&1)" ""
 for _ in $(seq 100); do [ -n "$(app full)" ] && break; sleep 0.2; done
 is "its screen is a labelled window" "$(app full | cut -d'|' -f2 | cut -d. -f1-2)" "cells.full"
 is "QEMU runs as the qube's own user" "$(ps -o user= -C cells-full | sort -u)" "cells-q16"
+is "QEMU runs in its own SELinux domain" "$(ps -o label= -C cells-full | cut -d: -f3 | sort -u)" "cells_qemu_t"
 is "nothing can be run in it from the host" "$(run full id)" "*standalone qube*"
 niri msg action screenshot-screen --path /tmp/out/standalone.png > /dev/null 2>&1; sleep 1
 is "it stops" "$(timeout 70 cellctl stop full 2>&1) $(state full)" " stopped"

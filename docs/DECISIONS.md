@@ -234,7 +234,11 @@ hidden unless `nested = true`. Its screen is QEMU's SDL window without GL, conne
 socket, so it carries the qube's label and border. GTK was tried first: its image loaders start helper processes,
 which the sandbox forbids, and it crashed. `cellctl stop` presses the ACPI power button through QEMU's control socket,
 then insists after 20 s. No agent, so nothing can be run in it from the host. QEMU is C and parses guest data: it is
-used only for standalone qubes, and runs in the generic service domain, not cells_crosvm_t.
+used only for standalone qubes, and runs in its own SELinux domain, `cells_qemu_t` (`host/selinux/cells_qemu.cil`).
+It enters it only when cells' service starts `qemu_exec_t`, so no other use of QEMU changes. The domain may use
+/dev/kvm, its own files under /run/cells and /var/lib/cells, the desktop's Wayland socket, and shared memory for the
+screen. It may map writable executable memory (Mesa, below). The rules came from a boot of the test image with only
+this domain in logging mode (`PERMISSIVE=cells_qemu_t`); the test then passes enforcing with no denials.
 Tested with Alpine's virt ISO; a Qubes OS 4.3 install (three levels of virtualisation in QEMU) is on the real hardware
 checklist.
 
@@ -248,7 +252,7 @@ Standalone qubes run in cells-standalone@ instead: QEMU needs no namespaces or c
 no new privileges, only /dev/kvm and /dev/net/tun, and the Protect* options, but writable executable memory stays
 allowed, because Mesa's software rendering (llvmpipe and softpipe alike) crashes without it.
 cells-wlproxy restricts itself with Landlock once its sockets are open: no file access at all, no new privileges.
-Not done: SELinux domains of their own for Cloud Hypervisor, QEMU and cells-wlproxy.
+Not done: an SELinux domain of its own for cells-wlproxy.
 
 ## Random MACs in sys-net
 Checked: the passed-through card comes up with a random address (3e:27:70:26:6b:17), not its own (52:54:00:12:34:56).
