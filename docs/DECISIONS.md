@@ -299,3 +299,15 @@ it: devices plugged in at boot are seen by the host for a few seconds. Qubes hid
 come from a boot with the domain in logging mode: KVM, VFIO devices, the tap, its disk and socket in
 `/var/lib/cells/run/sys`, and the journal. The units set NoNewPrivileges, so the policy allows `nnp_transition` into
 this domain only. The host boot test checks that Cloud Hypervisor runs as `cells_ch_t`, with no denials.
+
+## Shared folders: SFTP through cellsd
+`cells-agent mount QUBE [--read-only]` mounts QUBE's `~/Shared` at `~/Shared/QUBE`. sshfs in passive mode speaks SFTP on
+its standard input and output, which are a cellsd call to `cells.Sftp` or `cells.SftpRead` in QUBE; there,
+OpenSSH's sftp-server serves `~/Shared`, with `-R` for read only. The host only passes bytes and the policy decides,
+default deny. Chosen over NFS or SMB in a storage qube (needs app qubes to reach each other on the network) and over
+virtio-fs from the host (the host would parse guest file requests). Tested: read and write, read only refused by the
+storage qube, no share without a rule.
+
+- openssh-server is in the app templates only for sftp-server. Every sshd unit is masked and qubes boot with
+  `systemd.ssh_auto=no`; the test checks that nothing listens on port 22.
+- sftp-server starts in `~/Shared` but is not confined to it: use a qube made for sharing.

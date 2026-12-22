@@ -1,0 +1,6 @@
+#!/bin/sh
+# Shared folder: the caller mounts ~/Shared of this qube with sshfs (cells-agent mount). Read and write.
+# sftp-server does not confine itself to the folder: give this service only from a qube meant for sharing.
+mkdir -p "$HOME/Shared"
+for s in /usr/libexec/openssh/sftp-server /usr/lib/openssh/sftp-server; do [ -x "$s" ] && exec "$s" -d "$HOME/Shared"; done
+exit 1

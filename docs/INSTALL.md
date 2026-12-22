@@ -33,7 +33,9 @@ Before you install on the real machine, read `REAL_HARDWARE.md`: some things can
 - Policy: `/etc/cells/policy.d/*.policy`, first match wins, anything not listed is denied.
 - Copy between qubes: Ctrl+Shift+C in the source window, Ctrl+Shift+V in the target window.
 - In qubes: `cells-agent copy QUBE FILE`, `cells-agent open FILE` (in a disposable), `cells-agent open-url URL`,
-  `cells-agent ssh-proxy QUBE` (split SSH; needs a policy rule).
+  `cells-agent ssh-proxy QUBE` (split SSH; needs a policy rule), and `cells-agent mount QUBE [--read-only]` for a
+  shared folder (QUBE's `~/Shared` at `~/Shared/QUBE`; needs a rule for `cells.Sftp` or `cells.SftpRead`; unmount with
+  `fusermount3 -u`). Use a qube made for sharing as QUBE.
 
 ## Update
 The host has no network and no registry (by choice, for now). Updates come as signed image files:

@@ -70,6 +70,14 @@ niri msg action close-window --id "$(niri msg --json windows | jq -r 'first(.[] 
 for _ in $(seq 60); do cellctl list | grep -q '^disp' || break; sleep 0.5; done
 is "closing the browser ends that disposable" "$(cellctl list | grep -c '^disp')" 0
 is "Cloud Hypervisor runs in its own SELinux domain" "$(ps -eo label=,comm= | awk '$2 ~ /^cloud-hyper/ {print $1}' | cut -d: -f3 | sort -u)" "cells_ch_t"
+# Shared folders: personal shares read and write, vault read only, deb not at all (no rule).
+run personal 'mkdir -p Shared; echo from-personal > Shared/note' > /dev/null; run vault 'mkdir -p Shared; echo from-vault > Shared/note' > /dev/null
+is "a shared folder mounts and reads" "$(run work 'cells-agent mount personal 2>&1 >/dev/null; cat Shared/personal/note')" "*from-personal"
+is "and writes back" "$(run work 'echo from-work > Shared/personal/reply') $(run personal 'cat Shared/reply')" " from-work"
+is "a read-only share refuses writes in the storage qube" "$(run work 'cells-agent mount vault --read-only > /dev/null 2>&1; cat Shared/vault/note; (echo x > Shared/vault/new) 2>/dev/null && echo written; true') $(run vault 'ls Shared')" "from-vault note"
+is "without a rule there is no share" "$(run work 'cells-agent mount deb 2>&1; echo $?')" "*refused*1"
+is "no SSH daemon listens in a qube" "$(run personal 'ss -Hltn sport = :22 | wc -l; systemctl is-enabled sshd.service 2>&1')" $'0\nmasked'
+run work 'fusermount3 -u Shared/personal; fusermount3 -u Shared/vault' > /dev/null
 # Split SSH: the key stays in vault; work may use it after the question is answered.
 run vault 'ssh-keygen -q -t ed25519 -N "" -C vault-key -f .ssh-key && setsid ssh-agent -a $XDG_RUNTIME_DIR/ssh-agent.sock > /dev/null && sleep 0.3 && SSH_AUTH_SOCK=$XDG_RUNTIME_DIR/ssh-agent.sock ssh-add -q .ssh-key 2>&1 && rm .ssh-key' > /dev/null
 run work 'setsid cells-agent ssh-proxy vault > /dev/null 2>&1 &'; sleep 0.5

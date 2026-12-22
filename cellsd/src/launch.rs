@@ -99,7 +99,7 @@ pub fn standalone_arguments(paths: &Paths, name: &str, qube: &Qube) -> Vec<Strin
 /// The first element is the program.
 pub fn arguments(paths: &Paths, name: &str, qube: &Qube, disposable: bool) -> Vec<String> {
     let show = |p: &Path| p.display().to_string();
-    let mut kernel = format!("console=ttyS0 root=/dev/vda1 rw panic=-1 net.ifnames=0 systemd.hostname={name}");
+    let mut kernel = format!("console=ttyS0 root=/dev/vda1 rw panic=-1 net.ifnames=0 systemd.ssh_auto=no systemd.hostname={name}");
     let mut args: Vec<String> = ["/usr/bin/crosvm", "run", "--pivot-root", "/run/cells-empty", "--nested"].map(String::from).into();
     args.push(format!("mode={}", if qube.nested { "on" } else { "off" }));
     let mut add = |flag: &str, value: String| args.extend([flag.to_owned(), value]);

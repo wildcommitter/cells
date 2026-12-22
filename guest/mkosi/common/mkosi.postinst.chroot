@@ -1,3 +1,5 @@
 #!/bin/sh
 # Qubes are configured by the host: never stop at interactive first-boot questions.
 systemctl mask systemd-firstboot.service
+# openssh-server is installed only for sftp-server (shared folders). No SSH daemon runs in a qube, on any socket.
+for unit in sshd.service sshd.socket sshd@.service sshd-vsock.socket sshd-unix-local.socket; do systemctl mask "$unit"; done

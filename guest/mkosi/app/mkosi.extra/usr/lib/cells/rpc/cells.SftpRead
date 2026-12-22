@@ -1,0 +1,5 @@
+#!/bin/sh
+# Shared folder, read only: this side refuses every write (-R), whatever the caller asks for.
+mkdir -p "$HOME/Shared"
+for s in /usr/libexec/openssh/sftp-server /usr/lib/openssh/sftp-server; do [ -x "$s" ] && exec "$s" -R -d "$HOME/Shared"; done
+exit 1

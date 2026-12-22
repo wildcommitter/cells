@@ -2,3 +2,5 @@ cells.Filecopy work personal allow
 cells.Filecopy personal @anyvm deny
 cells.Filecopy work @dispvm allow
 cells.SshAgent work vault ask
+cells.Sftp work personal allow
+cells.SftpRead work vault allow

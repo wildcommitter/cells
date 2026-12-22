@@ -34,6 +34,8 @@ read the clipboard of other qubes, or use another qube's services without permis
   default deny, and an error in it denies everything; `ask` uses an overlay that qubes cannot draw on (tested).
 - Clipboard: per qube; text crosses only with Ctrl+Shift+C and Ctrl+Shift+V, once (tested).
 - Disposables: a fresh copy each time, deleted at shutdown (tested).
+- Shared folders: SFTP through cellsd, default deny, read-only enforced by the storage qube (tested). A qube that may
+  mount a share read and write can change or delete everything the storage qube's user can reach, not only ~/Shared.
 - Window labels: set by the host, not the guest (tested with a guest that lies about its name).
 
 ## Stronger than Qubes, or different

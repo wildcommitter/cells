@@ -7,6 +7,7 @@
 //! cells-agent receive                     the cells.Filecopy service
 //! cells-agent open FILE                   view or edit a copy in a new disposable; changes come back
 //! cells-agent open-url URL                open a web address in a new disposable
+//! cells-agent mount QUBE [--read-only]  mount QUBE's ~/Shared at ~/Shared/QUBE (sshfs through cellsd)
 //! cells-agent ssh-proxy QUBE              an SSH agent socket here whose keys stay in QUBE
 //! cells-agent forward-unix PATH           the other end: connect the call to a local socket
 //! ```
@@ -42,10 +43,12 @@ fn main() {
         ["receive"] => receive(),
         ["open", path] => open_file(path),
         ["open-url", url] => open_url(url),
+        ["mount", qube] => mount(qube, false),
+        ["mount", qube, "--read-only"] => mount(qube, true),
         ["ssh-proxy", qube] => ssh_proxy(qube),
         ["forward-unix", path] => forward_unix(path),
         _ => {
-            eprintln!("usage: cells-agent serve | call SERVICE TARGET [CMD...] | copy TARGET FILE... | receive\n       | open FILE | open-url URL | ssh-proxy QUBE | forward-unix PATH");
+            eprintln!("usage: cells-agent serve | call SERVICE TARGET [CMD...] | copy TARGET FILE... | receive\n       | open FILE | open-url URL | mount QUBE [--read-only] | ssh-proxy QUBE | forward-unix PATH");
             exit(2);
         }
     };
@@ -195,5 +198,42 @@ fn forward_unix(path: &str) -> io::Result<()> {
     // stdin and stdout are the same socket from the host.
     let host = UnixStream::from(io::stdin().as_fd().try_clone_to_owned()?);
     stream::splice(host, local)?;
+    Ok(())
+}
+
+/// sshfs speaks SFTP on its standard input and output (passive mode); the call connects them to the storage qube's
+/// sftp-server. The host passes bytes, and the policy for cells.Sftp or cells.SftpRead decides who may mount.
+fn mount(qube: &str, read_only: bool) -> io::Result<()> {
+    if !cells::qube::valid_name(qube) {
+        return Err(io::Error::other("not a qube name"));
+    }
+    let home = env::var("HOME").map_err(io::Error::other)?;
+    let point = Path::new(&home).join("Shared").join(qube);
+    fs::create_dir_all(&point)?;
+    let service = if read_only { "cells.SftpRead" } else { "cells.Sftp" };
+    let host = open(service, qube)?;
+    let mut options = String::from("passive,idmap=user");
+    if read_only {
+        options.push_str(",ro");
+    }
+    let (input, output): (OwnedFd, OwnedFd) = (host.try_clone()?.into(), host.into());
+    // In passive mode sshfs stays in the foreground for as long as the folder is mounted. It runs on in the
+    // background, in a session of its own, and this returns once the mount is there.
+    let mut sshfs = Command::new("setsid")
+        .args(["sshfs", "-f", "-o", &options, &format!("{qube}:"), &point.to_string_lossy()])
+        .stdin(input)
+        .stdout(output)
+        .stderr(Stdio::null())
+        .spawn()?;
+    let mounted = || fs::read_to_string("/proc/self/mounts").is_ok_and(|m| m.lines().any(|l| l.split(' ').nth(1) == point.to_str()));
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+    while !mounted() {
+        if sshfs.try_wait()?.is_some() || std::time::Instant::now() > deadline {
+            let _ = sshfs.kill();
+            return Err(io::Error::other("sshfs could not mount the folder"));
+        }
+        thread::sleep(std::time::Duration::from_millis(50));
+    }
+    eprintln!("cells-agent: {qube}'s shared folder is at {}; unmount with fusermount3 -u", point.display());
     Ok(())
 }

@@ -4,5 +4,8 @@ cells.Filecopy   @anyvm   @anyvm    ask
 # A disposable sees only the file or address it was given, and is gone when it is closed.
 cells.OpenInVM   @anyvm   @dispvm   allow
 cells.OpenURL    @anyvm   @dispvm   allow
+# Shared folders (cells-agent mount): allow per qube, for example
+#   cells.SftpRead work storage allow
+#   cells.Sftp     work storage ask
 # Split SSH: allow it per qube, for example
 #   cells.SshAgent work vault ask
