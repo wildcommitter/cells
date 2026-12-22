@@ -255,6 +255,12 @@ Standalone qubes run in cells-standalone@ instead: QEMU needs no namespaces or c
 no new privileges, only /dev/kvm and /dev/net/tun, and the Protect* options, but writable executable memory stays
 allowed, because Mesa's software rendering (llvmpipe and softpipe alike) crashes without it.
 cells-wlproxy restricts itself with Landlock once its sockets are open: no file access at all, no new privileges.
+Each qube's VMM runs at a category of its own, `s0:cID` (`qube::level`), as libvirt's sVirt gives each VM.
+cellsd labels the qube's disks, UEFI variables, run directory and window socket with it before the start, and the
+start script runs the VMM with `runcon` at that type and level. `cells_crosvm_t` and `cells_qemu_t` are
+MCS-constrained, so a VMM can use shared files at `s0` (kernels, templates, ISOs) but nothing of another qube's. This
+is a second wall behind the qube's own host user. The host test asks the loaded policy whether work's VMM may open
+personal's disk, through /sys/fs/selinux/access, because selinux_check_access logs its denials.
 cells-wlproxy has its own SELinux domain too (above). A domain change on exec closes every inherited file the new domain
 may not use, without a log entry: here that was the pipe that keeps niri's restricted socket open, and no window
 appeared. `PERMISSIVE=` boots therefore also turn off dontaudit rules, so such denials are logged.

@@ -3,6 +3,8 @@
 (type cells_qemu_t)
 (roletype system_r cells_qemu_t)
 (typeattributeset domain (cells_qemu_t))
+; Each qube's VMM runs at a category of its own (qube::level); this makes SELinux enforce it.
+(typeattributeset mcs_constrained_type (cells_qemu_t))
 (allow unconfined_service_t qemu_exec_t (file (getattr open read execute map)))
 (allow unconfined_service_t cells_qemu_t (process (transition)))
 (allow unconfined_service_t cells_qemu_t (process2 (nnp_transition nosuid_transition)))

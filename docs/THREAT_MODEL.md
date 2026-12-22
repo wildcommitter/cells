@@ -62,7 +62,8 @@ read the clipboard of other qubes, or use another qube's services without permis
    `cells_wlproxy_t`. cells-wlproxy still runs as the desktop user, with no seccomp filter. All standalone qubes
    share `cells_qemu_t`; the user each runs as keeps them apart. sys-net's and sys-usb's
    Cloud Hypervisor share `cells_ch_t`: each could open the other's passed-through devices.
-2. All qubes share one SELinux domain; MCS categories per qube (as sVirt does) would add a second wall.
+2. App and standalone qubes each have an MCS category (as sVirt gives each VM), so one qube's VMM cannot open another's
+   files. sys-net's and sys-usb's Cloud Hypervisor do not have one yet.
 3. Standalone qubes' QEMU may map writable executable memory: Mesa draws its window in software and needs it.
 4. The private signing key has no password, and lives on the build machine.
 5. USB controllers for sys-usb are taken from the host after boot, not hidden in the initramfs: a device plugged in at

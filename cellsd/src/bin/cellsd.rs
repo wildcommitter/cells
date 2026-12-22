@@ -188,6 +188,7 @@ impl Daemon {
         let socket = text(&self.paths.window(name));
         run("chgrp", &[&user(qube.id), "--", &socket])?;
         run("chmod", &["0660", "--", &socket])?;
+        run("chcon", &["-l", &qube::level(qube.id), "--", &root, &text(&private), &socket])?;
         let args = launch::arguments(&self.paths, name, qube, disposable).join("\n");
         let file = args_file(qube.id);
         fs::write(&file, args + "\n").map_err(|e| e.to_string())?;
@@ -226,6 +227,7 @@ impl Daemon {
         let socket = text(&self.paths.window(name));
         run("chgrp", &[&user(qube.id), "--", &socket])?;
         run("chmod", &["0660", "--", &socket])?;
+        run("chcon", &["-l", &qube::level(qube.id), "--", &text(&disk), &text(&vars), &text(dir), &socket])?;
         // QEMU's GTK window connects to the qube's own filtered window socket.
         let env = Path::new(RUNTIME).join(format!("q{}.env", qube.id));
         fs::write(&env, format!("WAYLAND_DISPLAY={socket}\n")).map_err(|e| e.to_string())?;

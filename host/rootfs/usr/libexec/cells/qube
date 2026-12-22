@@ -1,5 +1,11 @@
 #!/usr/bin/bash
 # One argument per line, written by cellsd; the first is the program (crosvm, or QEMU for standalone qubes).
+# The VMM runs at the qube's own SELinux category, the one cellsd gave its files (qube::level).
 set -euo pipefail
 mapfile -t args < "/run/cells/q$1.args"
-exec "${args[@]}"
+case "${args[0]}" in
+  /usr/bin/crosvm) type=cells_crosvm_t ;;
+  /usr/bin/qemu-kvm) type=cells_qemu_t ;;
+  *) echo "qube: unknown program ${args[0]}" >&2; exit 1 ;;
+esac
+exec runcon -t "$type" -l "s0:c$1" -- "${args[@]}"

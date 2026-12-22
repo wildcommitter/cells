@@ -7,6 +7,8 @@
 (roletype system_r cells_crosvm_t)
 (roletype unconfined_r cells_crosvm_t)
 (typeattributeset domain (cells_crosvm_t))
+; Each qube's VMM runs at a category of its own (qube::level); this makes SELinux enforce it.
+(typeattributeset mcs_constrained_type (cells_crosvm_t))
 (typeattributeset file_type (cells_crosvm_exec_t))
 (typeattributeset exec_type (cells_crosvm_exec_t))
 (typeattributeset userns_privileged_domain (cells_crosvm_t))

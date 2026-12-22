@@ -70,6 +70,7 @@ niri msg action close-window --id "$(niri msg --json windows | jq -r 'first(.[] 
 for _ in $(seq 60); do cellctl list | grep -q '^disp' || break; sleep 0.5; done
 is "closing the browser ends that disposable" "$(cellctl list | grep -c '^disp')" 0
 is "the window proxy runs in its own SELinux domain" "$(ps -o label= -C cells-wlproxy | cut -d: -f3 | sort -u)" "cells_wlproxy_t"
+is "each qube's VMM runs at a category of its own" "$(ps -o label= -u cells-q10 | cut -d: -f3- | sort -u)" "cells_crosvm_t:s0:c10"
 is "Cloud Hypervisor runs in its own SELinux domain" "$(ps -eo label=,comm= | awk '$2 ~ /^cloud-hyper/ {print $1}' | cut -d: -f3 | sort -u)" "cells_ch_t"
 # Shared folders: personal shares read and write, vault read only, deb not at all (no rule).
 run personal 'mkdir -p Shared; echo from-personal > Shared/note' > /dev/null; run vault 'mkdir -p Shared; echo from-vault > Shared/note' > /dev/null

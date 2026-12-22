@@ -111,6 +111,11 @@ pub fn address(id: u8) -> Ipv4Addr {
 pub fn mac(id: u8) -> String {
     format!("02:ce:11:01:00:{id:02x}")
 }
+/// The SELinux level of a qube's VMM and files: a category of its own, as sVirt gives each VM. The VMM domains are
+/// MCS-constrained, so one qube's VMM cannot open another's files, even with the same domain and a bug in DAC.
+pub fn level(id: u8) -> String {
+    format!("s0:c{id}")
+}
 pub fn cid(id: u8) -> u32 {
     1000 + u32::from(id)
 }
@@ -228,6 +233,12 @@ mod tests {
     use super::*;
 
     const WORK: &str = "id = 10\ntemplate = \"fedora-minimal\"\nlabel = \"blue\"\n";
+
+    #[test]
+    fn levels_differ_per_qube() {
+        assert_eq!(level(10), "s0:c10");
+        assert_ne!(level(10), level(11));
+    }
 
     #[test]
     fn defaults_are_the_safe_choices() {
