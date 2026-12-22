@@ -184,3 +184,33 @@ The host has no network, so it cannot pull templates at first boot without going
 /var is Btrfs and the directory is empty, templates unpacked when missing or older than the image's, and the standard
 qubes `work` and `default-dvm` on the very first boot only, never over existing definitions. Tested on the ext4 test
 disk; the Btrfs path is not tested yet.
+
+## Where the host image comes from: local, for now
+The owner chose no registry for now (2026-12-21). Installed systems take updates from `localhost/cells-host` in the host's
+own container storage, which accepts it only with a signature from `/usr/share/pki/containers/cells.pub`. To update:
+build and sign the image elsewhere, bring it over as an archive, load it into the host's storage, then
+`bootc switch --transport containers-storage localhost/cells-host:TAG`. A registry can replace this later.
+
+## Installer ISO and qcow2 (phase 4)
+`iso/build-in-vm.sh IMAGE INSTALLER OUT`: builds both rootless. image-builder needs root, so it runs as root inside a
+throwaway Fedora Cloud VM (image checked against Fedora's signed CHECKSUM); nothing runs as root on the build machine.
+
+- ISO: image-builder's `generic-iso` from `iso/installer`, which is official Fedora bootc 45 plus Anaconda, after the
+  upstream example. The host image rides inside it unchanged (`--bootc-installer-payload-ref`): installing needs no
+  network. bootc-image-builder has moved into osbuild/image-builder; its legacy `anaconda-iso` refuses secureblue
+  (it looks up installer packages by the os-release ID, and has none for "secureblue").
+- The image in the ISO is not signed: image-builder must convert it, which a signature forbids. Trust in the ISO comes
+  from its checksum, as with any installer. The installed system accepts updates only signed.
+- qcow2: `bootc install to-disk --via-loopback` from the image signed in local storage. image-builder strips signatures
+  when it copies, and the policy then rightly refuses the image.
+- Signing: cosign key pair in `out/keys` (not in git; no password yet). Local container storage accepts only
+  `localhost/cells-host` signed with `/usr/share/pki/containers/cells.pub`. Per-image scopes are not valid for that
+  transport, so the rule covers all local images: the host runs no other containers. secureblue keeps its policy in
+  `/usr/share/containers/policy.json`; the build fails if the edited policy does not load.
+- Tested (`iso/test/install.sh`): the test ISO installs unattended under UEFI onto a blank disk in about 3 minutes; the
+  installed system and the qcow2 boot and report the same state: SELinux enforcing, Btrfs subvolume for qubes, six
+  templates, standard qubes, cellsd and both network qubes active, nested on, no host address.
+- Known, harmless: `systemd-remount-fs` fails on the installed system (bootc's composefs root cannot be remounted), and
+  `efi.automount` on the qcow2. `bootc status` does not name the image in the report yet. QEMU crashes on exit in
+  its EGL code; it does not affect the guests.
+- Not tested: the interactive installer, real UEFI firmware, Secure Boot.

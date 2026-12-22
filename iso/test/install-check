@@ -1,0 +1,20 @@
+#!/usr/bin/bash
+# Waits for the network qubes, then prints one line per fact to the second serial port and powers off.
+exec > /dev/ttyS1 2>&1
+echo
+for _ in $(seq 60); do systemctl -q is-active cells-sys@sys-net cells-sys@sys-firewall cellsd && break; sleep 1; done
+sleep 5
+echo "CHECK selinux $(getenforce)"
+echo "CHECK booted $(bootc status 2>&1 | grep -oE 'localhost/cells-host[^ ]*' | head -1)"
+echo "CHECK root $(stat -f -c %T /)"
+echo "CHECK cells-subvolume $(btrfs subvolume show /var/lib/cells > /dev/null 2>&1 && echo yes || echo no)"
+echo "CHECK templates $(ls /var/lib/cells/templates | tr '\n' ' ')"
+echo "CHECK qubes $(ls /etc/cells/qubes.d | tr '\n' ' ')"
+echo "CHECK services $(systemctl is-active cells-firstboot cellsd cells-sys@sys-net cells-sys@sys-firewall | tr '\n' ' ')"
+echo "CHECK nested $(cat /sys/module/kvm_intel/parameters/nested 2>/dev/null || cat /sys/module/kvm_amd/parameters/nested)"
+echo "CHECK host-addresses [$(ip -br addr | awk '$1 != "lo" && $3 != ""' | tr '\n' ';')]"
+echo "CHECK nic $(for d in /sys/bus/pci/devices/*; do [[ $(< $d/class) == 0x02* ]] && basename "$(readlink $d/driver)"; done | tr '\n' ' ')"
+echo "FAILED [$(systemctl --failed --no-legend --plain | awk '{print $1}' | tr '\n' ' ')]"
+systemctl status --no-pager -n 8 systemd-remount-fs.service efi.automount 2>&1 | sed 's/^/DETAIL /' 
+echo "CHECK end"; sync
+systemctl poweroff

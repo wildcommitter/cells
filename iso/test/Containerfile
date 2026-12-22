@@ -1,0 +1,7 @@
+# Test variant of the host image for the install test: it reports the state of the first boot and powers off.
+# Never ship this.
+ARG BASE=localhost/cells-host:dev
+FROM ${BASE}
+COPY cells-install-check.service /usr/lib/systemd/system/
+COPY install-check /usr/libexec/cells/
+RUN systemctl enable cells-install-check.service && bootc container lint

@@ -1,0 +1,7 @@
+label: "cells-installer"
+grub2:
+  timeout: 1
+  entries:
+    - name: "Install cells (test, unattended)"
+      linux: ${kernelpath} ${root} inst.text inst.ks=file:/cells.ks console=ttyS0
+      initrd: ${initrdpath}

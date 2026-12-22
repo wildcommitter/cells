@@ -8,11 +8,14 @@ log() { echo "cells firstboot: $*"; }
 # A subvolume of its own on Btrfs, so snapshots of / leave the qubes alone.
 if [ ! -e /var/lib/cells/.cells-storage ]; then
   if [ "$(stat -f -c %T /var)" = btrfs ] && ! btrfs subvolume show /var/lib/cells > /dev/null 2>&1; then
-    [ -d /var/lib/cells ] && [ -n "$(ls -A /var/lib/cells)" ] && { log "/var/lib/cells exists and is not empty, leaving it"; } || {
-      rmdir /var/lib/cells 2> /dev/null || true
+    # tmpfiles may already have made the empty directory tree; anything else in it means somebody uses it.
+    if [ -d /var/lib/cells ] && [ -n "$(find /var/lib/cells -mindepth 1 ! -type d -print -quit)" ]; then
+      log "/var/lib/cells already holds files, leaving it as it is"
+    else
+      rm -rf --one-file-system /var/lib/cells
       btrfs subvolume create /var/lib/cells
       log "made the Btrfs subvolume /var/lib/cells"
-    }
+    fi
   fi
   systemd-tmpfiles --create --prefix=/var/lib/cells
   touch /var/lib/cells/.cells-storage

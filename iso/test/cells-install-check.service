@@ -1,0 +1,9 @@
+[Unit]
+Description=Test: report the state after first boot
+After=cellsd.service cells-sys@sys-net.service cells-sys@sys-firewall.service cells-firstboot.service
+Wants=cellsd.service
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/cells/install-check
+[Install]
+WantedBy=multi-user.target

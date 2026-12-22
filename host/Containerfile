@@ -42,6 +42,13 @@ RUN set -eux; \
     /tmp/build/allow-nested-kvm.sh; \
     semodule -N -X 300 -i /tmp/selinux/cells_crosvm.cil; \
     systemctl enable cells-firstboot.service cellsd.service cells-net.service cells-sys@sys-net.service cells-sys@sys-firewall.service; \
+    # Local container storage accepts only our image, signed with our key, as secureblue's ISOs do. Per-image
+    # scopes are not valid for this transport, so the rule covers all of it: the host runs no other containers.
+    jq '.transports["containers-storage"] = {"": [{"type": "sigstoreSigned", "keyPaths": ["/usr/share/pki/containers/cells.pub"], "signedIdentity": {"type": "exactRepository", "dockerRepository": "localhost/cells-host"}}]}' \
+       /usr/share/containers/policy.json > /tmp/policy.json; \
+    mv /tmp/policy.json /usr/share/containers/policy.json; \
+    # An invalid policy rejects everything, silently. Loading it is the first thing a copy does.
+    if skopeo --policy /usr/share/containers/policy.json copy docker://localhost/none dir:/tmp/none 2>&1 | grep -i 'invalid policy'; then exit 1; fi; \
     systemctl mask NetworkManager.service NetworkManager-dispatcher.service NetworkManager-wait-online.service; \
     dnf clean all; \
     rm -rf /tmp/build /tmp/selinux /var/log/dnf5.log* /var/lib/dnf /var/cache/libdnf5
