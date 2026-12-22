@@ -354,8 +354,9 @@ fn session(windows: &mut HashMap<String, Child>) -> io::Result<()> {
     Ok(())
 }
 
+/// The proxy makes the socket once niri answers. Right after login niri can be slow: 5 s was seen to be too short.
 fn wait_for(path: &Path) -> bool {
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(15);
     while !path.exists() && Instant::now() < deadline {
         thread::sleep(Duration::from_millis(20));
     }
