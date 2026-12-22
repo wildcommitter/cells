@@ -608,6 +608,22 @@ fn relay(guest: UnixStream, host: UnixStream, mut session: Session, inbox: &clip
     }
 }
 
+/// After setup this process only accepts on its sockets and connects to the compositor's: no file access at all,
+/// and no way to gain privileges. Connecting to a socket path is not a file access to Landlock, so that still works.
+fn confine() {
+    use landlock::{Access, AccessFs, Ruleset, RulesetAttr, RulesetStatus, ABI};
+    let _ = rustix::thread::set_no_new_privs(true);
+    let status = Ruleset::default()
+        .handle_access(AccessFs::from_all(ABI::V3))
+        .and_then(|r| r.create())
+        .and_then(|r| r.restrict_self());
+    match status {
+        Ok(s) if s.ruleset == RulesetStatus::FullyEnforced => {}
+        Ok(_) => eprintln!("cells-wlproxy: Landlock is only partly available; running with what there is"),
+        Err(e) => eprintln!("cells-wlproxy: Landlock unavailable ({e}); running without it"),
+    }
+}
+
 fn valid_name(name: &str) -> bool {
     !name.is_empty() && name.len() <= 31 && name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
@@ -628,6 +644,7 @@ fn main() -> io::Result<()> {
     fs::set_permissions(listen, fs::Permissions::from_mode(0o660))?;
     let clipboard = Arc::new(Clipboard::default());
     clipboard::control(Path::new(control), clipboard.clone())?;
+    confine();
     let clients = Arc::new(());
     for guest in listener.incoming() {
         let guest = guest?;

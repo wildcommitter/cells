@@ -21,3 +21,12 @@ PrivateTmp=yes
 ReadWritePaths=/var/lib/cells/run/sys
 [Install]
 WantedBy=multi-user.target
+SystemCallFilter=~@clock @cpu-emulation @debug @module @obsolete @raw-io @reboot @swap
+SystemCallErrorNumber=EPERM
+SystemCallArchitectures=native
+MemoryDenyWriteExecute=yes
+LockPersonality=yes
+RestrictRealtime=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectClock=yes

@@ -1,0 +1,11 @@
+[Unit]
+Description=Log the network cards and their addresses (for the host's journal)
+After=systemd-networkd.service
+Wants=systemd-networkd.service
+[Service]
+Type=oneshot
+ExecStartPre=/usr/bin/sleep 3
+ExecStart=/usr/bin/sh -c 'for l in /sys/class/net/*; do n=$${l##*/}; [ "$$n" = lo ] && continue; echo "cells-netinfo $$n mac=$$(cat $$l/address) permanent=$$(ip -d link show $$n | grep -o "permaddr [^ ]*" | cut -d" " -f2)"; done'
+StandardOutput=journal+console
+[Install]
+WantedBy=multi-user.target

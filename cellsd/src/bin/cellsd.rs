@@ -126,7 +126,7 @@ impl Daemon {
         }
         let result = self.prepare(name, &qube, disposable).and_then(|()| {
             // Waits until the unit ends, for whatever reason, and then cleans up.
-            let (daemon, name, unit) = (self.me.upgrade().ok_or("shutting down")?, name.to_owned(), unit(qube.id));
+            let (daemon, name, unit) = (self.me.upgrade().ok_or("shutting down")?, name.to_owned(), unit(qube.id, qube.standalone));
             let mut child = Command::new("systemctl").args(["start", "--wait", &unit]).spawn().map_err(|e| e.to_string())?;
             thread::spawn(move || {
                 let _ = child.wait();
@@ -261,7 +261,7 @@ impl Daemon {
             return Ok(());
         }
         eprintln!("{name}: did not shut down, stopping it");
-        run("systemctl", &["stop", &unit(id)])?;
+        run("systemctl", &["stop", &unit(id, standalone)])?;
         if wait(STOP_LIMIT) { Ok(()) } else { Err(format!("{name} does not stop")) }
     }
 
@@ -561,9 +561,10 @@ impl broker::Host for Daemon {
     }
 }
 
-/// Units are named by id: the id also picks the qube's host user, cells-qID.
-fn unit(id: u8) -> String {
-    format!("cells-qube@{id}.service")
+/// Units are named by id: the id also picks the qube's host user, cells-qID. Standalone qubes (QEMU) have a unit of
+/// their own, which allows writable executable memory for Mesa's software rendering.
+fn unit(id: u8, standalone: bool) -> String {
+    if standalone { format!("cells-standalone@{id}.service") } else { format!("cells-qube@{id}.service") }
 }
 fn user(id: u8) -> String {
     format!("cells-q{id}")

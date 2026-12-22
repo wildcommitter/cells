@@ -237,3 +237,19 @@ then insists after 20 s. No agent, so nothing can be run in it from the host. QE
 used only for standalone qubes, and runs in the generic service domain, not cells_crosvm_t.
 Tested with Alpine's virt ISO; a Qubes OS 4.3 install (three levels of virtualisation in QEMU) is on the real hardware
 checklist.
+
+## Confining the VMM processes
+crosvm confines its devices (minijail: namespaces and seccomp), but its main process had no filter. systemd adds one to
+cells-qube@ and cells-sys@: no @clock, @cpu-emulation, @debug, @module, @obsolete, @raw-io, @reboot or @swap calls,
+native architecture only, no writable executable memory, no realtime, no setuid files, only Unix, IP, netlink and
+vsock sockets. systemd's Protect* options are not used on qubes: they add mounts, which minijail cannot bind into
+its jails, and the kernel refuses a fresh /proc while parts of /proc are mounted over. SDL in standalone qubes draws in
+Standalone qubes run in cells-standalone@ instead: QEMU needs no namespaces or capabilities, so it gets no capabilities,
+no new privileges, only /dev/kvm and /dev/net/tun, and the Protect* options, but writable executable memory stays
+allowed, because Mesa's software rendering (llvmpipe and softpipe alike) crashes without it.
+cells-wlproxy restricts itself with Landlock once its sockets are open: no file access at all, no new privileges.
+Not done: SELinux domains of their own for Cloud Hypervisor, QEMU and cells-wlproxy.
+
+## Random MACs in sys-net
+Checked: the passed-through card comes up with a random address (3e:27:70:26:6b:17), not its own (52:54:00:12:34:56).
+sys-net logs both at boot.

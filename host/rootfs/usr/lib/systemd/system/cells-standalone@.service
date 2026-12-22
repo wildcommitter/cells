@@ -1,0 +1,38 @@
+[Unit]
+Description=Standalone qube with id %i (QEMU)
+[Service]
+Type=exec
+User=cells-q%i
+Group=cells-q%i
+SupplementaryGroups=kvm
+# cellsd wrote /run/cells/q%i.args; QEMU adds its own seccomp sandbox (-sandbox on).
+ExecStart=/usr/libexec/cells/qube %i
+# QEMU's SDL window connects to the qube's filtered window socket, named in the environment file.
+Environment=SDL_VIDEODRIVER=wayland XDG_RUNTIME_DIR=/run/cells/q%i HOME=/run/cells/q%i
+EnvironmentFile=/run/cells/q%i.env
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/var/lib/cells/private /run/cells
+# Unlike crosvm, QEMU needs no namespaces or capabilities, so it gets the mount-based protections too.
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+DevicePolicy=closed
+DeviceAllow=/dev/kvm rw
+DeviceAllow=/dev/net/tun rw
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+SystemCallFilter=~@clock @cpu-emulation @debug @module @obsolete @raw-io @reboot @swap @mount
+SystemCallErrorNumber=EPERM
+SystemCallArchitectures=native
+LockPersonality=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+# No MemoryDenyWriteExecute: the qube's service cannot reach the GPU, so Mesa draws in software, and both its
+# llvmpipe and softpipe drivers need writable executable memory (tested: QEMU crashes with it).

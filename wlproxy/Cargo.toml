@@ -12,7 +12,8 @@ name = "cells-wlproxy"
 path = "src/proxy.rs"
 
 [dependencies]
-rustix = { version = "1", features = ["event", "net", "pipe"] }
+landlock = "0.4"
+rustix = { version = "1", features = ["event", "net", "pipe", "thread"] }
 wayland-client = "0.31"
 wayland-backend = "0.3"
 wayland-protocols = { version = "0.32", features = ["client", "staging", "unstable"] }
