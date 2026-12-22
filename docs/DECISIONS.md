@@ -63,7 +63,10 @@ tables and disconnects a client on anything unknown or malformed. Tested in seco
   from and to the focused window's qube, deleted from the host after one paste.
 - Answers to wl_display.sync are delivered last in their batch. wl-copy otherwise fails behind the guest proxy, which
   splits what the compositor sent together.
-- Not done: its own user, seccomp filter and SELinux domain. It runs as the session user for now.
+- It runs in its own SELinux domain, `cells_wlproxy_t` (`host/selinux/cells_wlproxy.cil`), entered when cells-wlctx
+  execs it from the session. It may reach niri, make its two sockets, use shared memory for buffers, and write to the
+  pipes that carry clipboard data and keep niri's restricted socket open. crosvm and QEMU may connect only to it, not
+  to the session's other sockets. Not done: its own user and seccomp filter. It runs as the session user.
 - Popups and subsurfaces carry no label of their own.
 
 ## Guest kernel: own config on the latest stable kernel
@@ -252,7 +255,9 @@ Standalone qubes run in cells-standalone@ instead: QEMU needs no namespaces or c
 no new privileges, only /dev/kvm and /dev/net/tun, and the Protect* options, but writable executable memory stays
 allowed, because Mesa's software rendering (llvmpipe and softpipe alike) crashes without it.
 cells-wlproxy restricts itself with Landlock once its sockets are open: no file access at all, no new privileges.
-Not done: an SELinux domain of its own for cells-wlproxy.
+cells-wlproxy has its own SELinux domain too (above). A domain change on exec closes every inherited file the new domain
+may not use, without a log entry: here that was the pipe that keeps niri's restricted socket open, and no window
+appeared. `PERMISSIVE=` boots therefore also turn off dontaudit rules, so such denials are logged.
 
 ## Random MACs in sys-net
 Checked: the passed-through card comes up with a random address (3e:27:70:26:6b:17), not its own (52:54:00:12:34:56).

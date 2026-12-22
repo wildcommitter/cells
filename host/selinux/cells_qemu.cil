@@ -21,8 +21,8 @@
 ; /var/lib/cells/private and isos: disk, UEFI variables, installer ISO
 (allow cells_qemu_t cells_var_lib_t (dir (search)))
 (allow cells_qemu_t cells_var_lib_t (file (getattr lock open read write)))
-; the desktop session's Wayland socket, and shared memory for the display and keymap
-(allow cells_qemu_t unconfined_t (unix_stream_socket (connectto)))
+; the qube's filtered Wayland socket (cells-wlproxy), and shared memory for the display and keymap
+(allow cells_qemu_t cells_wlproxy_t (unix_stream_socket (connectto)))
 (allow cells_qemu_t tmpfs_t (filesystem (getattr)))
 (allow cells_qemu_t tmpfs_t (file (map read write)))
 (allow cells_qemu_t user_tmp_t (file (map write)))

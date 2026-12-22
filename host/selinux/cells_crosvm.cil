@@ -49,7 +49,7 @@
 
 ; Restricted Wayland socket and logs in the session's runtime directory.
 ; TODO(cellsd): give qubes their own runtime directory type and drop user_tmp_t.
-(allow cells_crosvm_t unconfined_t (unix_stream_socket (connectto)))
+(allow cells_crosvm_t cells_wlproxy_t (unix_stream_socket (connectto)))
 (allow cells_crosvm_t user_tmp_t (dir (add_name getattr search write)))
 (allow cells_crosvm_t user_tmp_t (file (create map open write)))
 (allow cells_crosvm_t user_tmp_t (sock_file (write)))
@@ -95,8 +95,8 @@
 (allow cells_crosvm_t cells_run_t (sock_file (getattr write)))
 ; Clipboard data that the host takes out of a qube travels through a pipe of cells-wlproxy.
 ; Without this SELinux drops the pipe on its way to crosvm, without a log entry.
-(allow cells_crosvm_t unconfined_t (fd (use)))
-(allow cells_crosvm_t unconfined_t (fifo_file (getattr ioctl read write)))
+(allow cells_crosvm_t cells_wlproxy_t (fd (use)))
+(allow cells_crosvm_t cells_wlproxy_t (fifo_file (getattr ioctl read write)))
 
 ; systemd reads a standalone qube's environment file (its window socket) from /run/cells.
 (allow init_t cells_run_t (dir (getattr search open read)))
