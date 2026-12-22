@@ -38,11 +38,14 @@ Before you install on the real machine, read `REAL_HARDWARE.md`: some things can
 ## Update
 The host has no network and no registry (by choice, for now). Updates come as signed image files:
 
-1. On the build machine: rebuild with `host/build.sh out NEWTAG`, then save it signed:
-   `skopeo copy --sign-by-sigstore-private-key out/keys/cosign.key containers-storage:localhost/cells-host:NEWTAG oci-archive:cells-NEWTAG.oci`
-2. Bring `cells-NEWTAG.oci` to the cells host, for example on a USB stick.
-3. On the host, as root: `skopeo copy oci-archive:cells-NEWTAG.oci containers-storage:localhost/cells-host:NEWTAG`, then
+1. On the build machine: rebuild with `host/build.sh out NEWTAG`, then save it signed, into a directory (an OCI
+   archive cannot hold sigstore signatures, and a directory has no registry name, so the signature is told its name):
+   `skopeo copy --sign-by-sigstore-private-key out/keys/cosign.key --sign-identity localhost/cells-host:NEWTAG containers-storage:localhost/cells-host:NEWTAG dir:cells-NEWTAG`
+   (the key has no passphrase: add `--sign-passphrase-file` with an empty file if skopeo asks).
+2. Bring the `cells-NEWTAG` directory to the cells host, for example as a tar file on a USB stick.
+3. On the host, as root: `skopeo copy dir:cells-NEWTAG containers-storage:localhost/cells-host:NEWTAG`, then
    `bootc switch --transport containers-storage localhost/cells-host:NEWTAG` and reboot. The policy refuses images
    that are not signed with your key. `bootc rollback` returns to the previous image.
 
-Step 1's signature survives in the archive, but this path has not been tested end to end yet.
+Tested end to end by `iso/test/update.sh out`: an unsigned copy of the same image is refused, the signed one is
+switched to, and the next boot runs it.

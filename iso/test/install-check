@@ -14,6 +14,25 @@ echo "CHECK services $(systemctl is-active cells-firstboot cellsd cells-sys@sys-
 echo "CHECK nested $(cat /sys/module/kvm_intel/parameters/nested 2>/dev/null || cat /sys/module/kvm_amd/parameters/nested)"
 echo "CHECK host-addresses [$(ip -br addr | awk '$1 != "lo" && $3 != ""' | tr '\n' ';')]"
 echo "CHECK nic $(for d in /sys/bus/pci/devices/*; do [[ $(< $d/class) == 0x02* ]] && basename "$(readlink $d/driver)"; done | tr '\n' ' ')"
+# Update test (iso/test/update.sh): a disk labelled CELLSUPD carries an unsigned and a signed archive of a newer image.
+# Both are loaded and switched to as docs/INSTALL.md says; only the signed one may be accepted. Then reboot into it.
+upd=$(blkid -L CELLSUPD || true)
+if [ -n "$upd" ] && [ ! -f /usr/share/cells/update-marker ]; then
+  mkdir -p /run/upd; mount -o ro "$upd" /run/upd
+  skopeo copy -q dir:/run/upd/unsigned containers-storage:localhost/cells-host:unsigned 2>&1 | tail -1 | sed 's/^/DETAIL unsigned-copy /'
+  # bootc must enter install_t, as it does when an administrator's shell (unconfined_t) or systemd starts it. Started
+  # from this test service it would not, so systemd starts it.
+  # Its output goes to the journal: systemd may not write to this service's files.
+  admin() { local u=cells-update-$1; shift; systemd-run --wait --quiet --unit="$u" -p StandardOutput=journal "$@"; local r=$?; journalctl -q -o cat -u "$u" | tail -3; return $r; }
+  if admin unsigned bootc switch --transport containers-storage localhost/cells-host:unsigned > /tmp/u.log 2>&1; then echo "CHECK update-unsigned accepted"
+  else echo "CHECK update-unsigned refused"; grep -m1 -oiE 'signature[^.]*|rejected[^.]*|policy[^.]*' /tmp/u.log | sed 's/^/DETAIL /'; fi
+  if skopeo copy -q dir:/run/upd/signed containers-storage:localhost/cells-host:next > /tmp/s.log 2>&1 &&
+     admin signed bootc switch --transport containers-storage localhost/cells-host:next >> /tmp/s.log 2>&1; then echo "CHECK update-signed switched"
+  else echo "CHECK update-signed failed"; tail -3 /tmp/s.log | sed 's/^/DETAIL /'
+    ausearch -m avc -ts boot 2>/dev/null | grep -o 'denied.*' | sed -E 's/(pid|ino|dev)=[^ ]+ //g' | sort -u | tail -5 | sed 's/^/DETAIL /'; fi
+  echo "CHECK end"; sync; systemctl reboot; exit 0
+fi
+echo "CHECK update-marker $(cat /usr/share/cells/update-marker 2>/dev/null || echo none)"
 echo "FAILED [$(systemctl --failed --no-legend --plain | awk '{print $1}' | tr '\n' ' ')]"
 systemctl status --no-pager -n 8 systemd-remount-fs.service efi.automount 2>&1 | sed 's/^/DETAIL /' 
 echo "CHECK end"; sync

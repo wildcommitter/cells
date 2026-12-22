@@ -47,7 +47,9 @@ RUN set -eux; \
     systemctl enable cells-selinux-booleans.service cells-firstboot.service cellsd.service cells-net.service cells-sys@sys-net.service cells-sys@sys-firewall.service; \
     # Local container storage accepts only our image, signed with our key, as secureblue's ISOs do. Per-image
     # scopes are not valid for this transport, so the rule covers all of it: the host runs no other containers.
-    jq '.transports["containers-storage"] = {"": [{"type": "sigstoreSigned", "keyPaths": ["/usr/share/pki/containers/cells.pub"], "signedIdentity": {"type": "exactRepository", "dockerRepository": "localhost/cells-host"}}]}' \
+    # Updates arrive as signed directories (docs/INSTALL.md), which secureblue's policy rejects outright: they get
+    # the same rule, so an unsigned or foreign image is refused when it is copied in, before bootc sees it.
+    jq '{"": [{"type": "sigstoreSigned", "keyPaths": ["/usr/share/pki/containers/cells.pub"], "signedIdentity": {"type": "exactRepository", "dockerRepository": "localhost/cells-host"}}]} as $ours | .transports["containers-storage"] = $ours | .transports["dir"] = $ours' \
        /usr/share/containers/policy.json > /tmp/policy.json; \
     mv /tmp/policy.json /usr/share/containers/policy.json; \
     # An invalid policy rejects everything, silently. Loading it is the first thing a copy does.

@@ -253,3 +253,10 @@ Not done: SELinux domains of their own for Cloud Hypervisor, QEMU and cells-wlpr
 ## Random MACs in sys-net
 Checked: the passed-through card comes up with a random address (3e:27:70:26:6b:17), not its own (52:54:00:12:34:56).
 sys-net logs both at boot.
+
+## Updates from a signed directory
+An OCI archive cannot hold sigstore signatures, so an update travels as a `dir:` copy, signed with
+`--sign-identity localhost/cells-host:TAG` (a directory has no registry name). secureblue's policy rejects every
+`dir:` source; ours replaces that with the same rule as local storage, so an unsigned or foreign image is refused when
+it is copied in. bootc must run in install_t, which it enters when an administrator's shell or systemd starts it.
+`iso/test/update.sh out` checks it all in QEMU: unsigned refused, signed switched to, the next boot runs it, enforcing.

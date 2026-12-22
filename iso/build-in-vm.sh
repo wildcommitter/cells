@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build the installer ISO and a qcow2 of a host image, rootless: bootc-image-builder needs root, so it runs
 # as root inside a throwaway Fedora VM. Nothing on this machine runs as root.
-#   iso/build-in-vm.sh IMAGE INSTALLER_IMAGE OUT_DIR       ONLY=iso builds just the ISO
+#   iso/build-in-vm.sh IMAGE INSTALLER_IMAGE OUT_DIR       ONLY=iso builds just the ISO, ONLY=qcow2 just the qcow2
 # The image is signed in the VM with OUT_DIR/keys/cosign.key, which never leaves this machine.
 set -euo pipefail
 here=$(dirname "$(realpath "$0")"); image=$1; installer=$2; out=$(realpath -m "$3")
@@ -10,17 +10,18 @@ builder=ghcr.io/osbuild/image-builder-cli@sha256:ce9e54b17f3e5bc126e9fca45d731c8
 [ -f "$cloud" ] || { echo "missing $cloud: download and verify it first (see docs/INSTALL.md)"; exit 1; }
 work=$out/iso-work; rm -rf "$work"; mkdir -p "$work/data" "$work/seed"
 podman save --format oci-archive -o "$work/data/host.oci" "$image"
-podman save --format oci-archive -o "$work/data/installer.oci" "$installer"
+[ "${ONLY:-}" = qcow2 ] || podman save --format oci-archive -o "$work/data/installer.oci" "$installer"
 cp "$out/keys/cosign.key" "$work/data/cosign.key"
 cat > "$work/data/job.sh" <<JOB
 set -eux
-podman load -i /data/installer.oci
+[ ! -f /data/installer.oci ] || podman load -i /data/installer.oci
 podman load -i /data/host.oci
 mkdir -p /data/out
 run() { podman run --rm --privileged --security-opt label=type:unconfined_t \\
   -v /var/lib/containers/storage:/var/lib/containers/storage -v /data:/data $builder build --output-dir /data/out "\$@"; }
 # The ISO first, from the unsigned copy: image-builder must convert the image to put it in the ISO, which a signature
 # forbids. The installer's own policy accepts it; the installed system then trusts only signed updates.
+[ "${ONLY:-}" = qcow2 ] ||
 run --bootc-ref $installer --bootc-installer-payload-ref $image --bootc-default-fs btrfs generic-iso
 [ "${ONLY:-}" != iso ] || { find /data/out -type f -exec ls -l {} +; exit 0; }
 # Then the same image again, signed while it is loaded, so the stored manifest is the one the signature covers.
@@ -29,7 +30,7 @@ dnf -q -y install skopeo qemu-img
 printf '' > /data/pass
 skopeo copy --quiet --sign-by-sigstore-private-key /data/cosign.key --sign-passphrase-file /data/pass oci-archive:/data/host.oci containers-storage:$image
 shred -u /data/cosign.key
-rm /data/host.oci /data/installer.oci
+rm -f /data/host.oci /data/installer.oci
 # The qcow2 by bootc itself: image-builder strips signatures when it copies the image, and our policy then rightly
 # refuses it. bootc installs from the signed copy in local storage, as the installer does.
 truncate -s 64G /data/disk.raw
@@ -56,5 +57,5 @@ tail -3 "$work/job.log"; grep -q 'JOB-EXIT 0' "$work/job.log" || { echo "build f
 # debugfs skips a directory that already exists, so it unpacks into a fresh one; then files replace their old copies.
 rm -rf "$work/unpack"; mkdir -p "$work/unpack" "$out/iso"; debugfs -R "rdump /out $work/unpack" "$work/data.img" 2> /dev/null
 cp -r --reflink=auto "$work/unpack/out/." "$out/iso/out/"; rm -rf "$work/unpack"
-[ -n "$(find "$out/iso" -name '*.iso')" ] || { echo "no ISO came out of the VM"; exit 1; }
+[ -n "$(find "$out/iso" -name '*.iso')" ] || [ "${ONLY:-}" = qcow2 ] || { echo "no ISO came out of the VM"; exit 1; }
 find "$out/iso" -type f -exec ls -l {} +; rm -f "$work/data.img" "$work/os.qcow2"
