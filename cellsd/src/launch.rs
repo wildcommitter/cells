@@ -9,6 +9,7 @@ pub struct Paths {
     pub private: PathBuf,
     pub kernels: PathBuf,
     pub windows: PathBuf,
+    pub isos: PathBuf,
 }
 
 impl Default for Paths {
@@ -19,11 +20,16 @@ impl Default for Paths {
             private: "/var/lib/cells/private".into(),
             kernels: "/usr/lib/cells/kernels".into(),
             windows: "/run/cells/windows".into(),
+            isos: "/var/lib/cells/isos".into(),
         }
     }
 }
 
 impl Paths {
+    /// QEMU's control socket for a standalone qube, in a directory only its user can enter.
+    pub fn qmp(&self, id: u8) -> PathBuf {
+        self.windows.parent().unwrap_or(Path::new("/run/cells")).join(format!("q{id}")).join("qmp.sock")
+    }
     pub fn template(&self, qube: &Qube) -> PathBuf {
         self.templates.join(format!("{}.raw", qube.template))
     }
@@ -39,16 +45,62 @@ impl Paths {
             self.private.join(format!("{name}.img"))
         }
     }
+    /// UEFI variables of a standalone qube, next to its disk.
+    pub fn vars(&self, name: &str) -> PathBuf {
+        self.private.join(format!("{name}.vars"))
+    }
     pub fn window(&self, name: &str) -> PathBuf {
         self.windows.join(name)
     }
 }
 
+pub const OVMF_CODE: &str = "/usr/share/edk2/ovmf/OVMF_CODE_4M.qcow2";
+pub const OVMF_VARS: &str = "/usr/share/edk2/ovmf/OVMF_VARS_4M.qcow2";
+
+/// A standalone qube: QEMU, because crosvm boots neither ISOs nor UEFI installers. Its screen is QEMU's SDL
+/// window without GL, which connects to the qube's filtered window socket like any qube's programs.
+/// SDL, not GTK: GTK's image loaders start helper processes, which QEMU's sandbox forbids, and it crashed.
+/// The first element is the program.
+pub fn standalone_arguments(paths: &Paths, name: &str, qube: &Qube) -> Vec<String> {
+    let show = |p: &Path| p.display().to_string();
+    let cpu = if qube.nested { "host" } else { "host,-vmx,-svm" };
+    let mut args: Vec<String> = vec!["/usr/bin/qemu-kvm".into()];
+    let mut add = |flag: &str, value: String| args.extend([flag.to_owned(), value]);
+    add("-name", format!("{name},process=cells-{name}"));
+    add("-machine", "q35,accel=kvm,smm=on".into());
+    add("-cpu", cpu.into());
+    add("-smp", qube.vcpus.to_string());
+    add("-m", qube.memory.to_string());
+    add("-sandbox", "on,obsolete=deny,elevateprivileges=deny,spawn=deny,resourcecontrol=deny".into());
+    add("-global", "driver=cfi.pflash01,property=secure,value=on".into());
+    add("-drive", format!("if=pflash,format=qcow2,readonly=on,file={OVMF_CODE}"));
+    add("-drive", format!("if=pflash,format=qcow2,file={}", show(&paths.vars(name))));
+    add("-drive", format!("file={},format=raw,if=virtio,discard=unmap", show(&paths.private(name, false))));
+    if let Some(iso) = &qube.iso {
+        add("-drive", format!("file={},media=cdrom,readonly=on,if=ide", show(&paths.isos.join(iso))));
+    }
+    add("-device", "virtio-vga".into());
+    add("-display", "sdl,gl=off".into());
+    add("-device", "qemu-xhci".into());
+    add("-device", "usb-tablet".into());
+    add("-device", "virtio-rng-pci".into());
+    add("-audio", "none".into());
+    if qube.network {
+        add("-netdev", format!("tap,id=net,ifname={},script=no,downscript=no", tap(qube.id)));
+        add("-device", format!("virtio-net-pci,netdev=net,mac={}", mac(qube.id)));
+    }
+    add("-qmp", format!("unix:{},server=on,wait=off", show(&paths.qmp(qube.id))));
+    args.push("-nodefaults".into());
+    args.push("-no-user-config".into());
+    args
+}
+
 /// `nested` is always passed: crosvm's own default would show VMX and SVM to every guest.
+/// The first element is the program.
 pub fn arguments(paths: &Paths, name: &str, qube: &Qube, disposable: bool) -> Vec<String> {
     let show = |p: &Path| p.display().to_string();
     let mut kernel = format!("console=ttyS0 root=/dev/vda1 rw panic=-1 net.ifnames=0 systemd.hostname={name}");
-    let mut args: Vec<String> = ["run", "--pivot-root", "/run/cells-empty", "--nested"].map(String::from).into();
+    let mut args: Vec<String> = ["/usr/bin/crosvm", "run", "--pivot-root", "/run/cells-empty", "--nested"].map(String::from).into();
     args.push(format!("mode={}", if qube.nested { "on" } else { "off" }));
     let mut add = |flag: &str, value: String| args.extend([flag.to_owned(), value]);
     add("--cpus", qube.vcpus.to_string());
@@ -79,9 +131,18 @@ mod tests {
     fn a_plain_qube_has_no_network_and_no_vmx() {
         let q = parse("vault", "id = 11\ntemplate = \"t\"\nlabel = \"black\"\n").unwrap();
         let args = arguments(&Paths::default(), "vault", &q, false).join(" ");
-        assert!(args.contains("--nested mode=off") && args.ends_with("/kernels/app"));
+        assert!(args.contains("--nested mode=off") && args.ends_with("/kernels/app") && args.starts_with("/usr/bin/crosvm run "));
         assert!(!args.contains("--net ") && !args.contains(" ip="));
         assert!(args.contains("/private/vault.img"));
+    }
+
+    #[test]
+    fn standalone_qubes_hide_vmx_unless_nested() {
+        let q = parse("full", "id = 20\nlabel = \"red\"\nstandalone = true\niso = \"a.iso\"\n").unwrap();
+        let args = standalone_arguments(&Paths::default(), "full", &q).join(" ");
+        assert!(args.starts_with("/usr/bin/qemu-kvm ") && args.contains("-cpu host,-vmx,-svm"));
+        assert!(args.contains("/var/lib/cells/isos/a.iso,media=cdrom") && args.contains("-sandbox on"));
+        assert!(!args.contains("-netdev"));
     }
 
     #[test]

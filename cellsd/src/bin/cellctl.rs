@@ -21,6 +21,10 @@ const USAGE: &str = "usage: cellctl COMMAND
   list                     all qubes and whether they run
   create NAME TEMPLATE LABEL [KEY=VALUE]...
                            a new qube, for example: create bank fedora-work green network=on
+  create NAME --standalone --iso FILE LABEL [KEY=VALUE]...
+                           a full VM that boots FILE from /var/lib/cells/isos into its own disk,
+                           for example: create qubes --standalone --iso Qubes-R4.3.0-x86_64.iso red nested=on
+  set NAME iso ''           detach the ISO once the system is installed
   clone FROM TO            a copy of a stopped qube, home included
   set NAME KEY VALUE       label, network, memory, vcpus, nested, autostart, template
   set-label NAME LABEL     the same as set NAME label LABEL
@@ -41,6 +45,10 @@ fn main() {
     let result = match words[..] {
         ["set-label", name, label] => print_request(&["set", name, "label", label]),
         ["set-netvm", name, value] => print_request(&["set", name, "network", value]),
+        ["create", name, "--standalone", "--iso", iso, label, ref rest @ ..] => {
+            let iso = format!("iso={iso}");
+            print_request(&[&["create", name, "", label, "standalone=on", &iso][..], rest].concat())
+        }
         ["create", _, _, _, ..] | ["clone", _, _] | ["set", _, _, _] | ["firewall", _, ..] | ["remove", _] => print_request(&words),
         ["list"] | ["start" | "stop", _] => request(&words).and_then(|(mut reader, _)| {
             let mut text = String::new();

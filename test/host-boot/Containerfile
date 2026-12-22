@@ -10,5 +10,5 @@ RUN set -eux; cd /usr/share/cells-test; systemd-sysusers; \
     printf '[Autologin]\nUser=tester\nSession=niri.desktop\n' > /etc/sddm.conf.d/99-test.conf; \
     cp cells-test*.service /usr/lib/systemd/system/; systemctl enable cells-test.service; \
     \
-    cp cells/qubes.d/* /etc/cells/qubes.d/; cp cells/policy.d/* /etc/cells/policy.d/; \
+    cp cells/qubes.d/* /etc/cells/qubes.d/; install -d /var/lib/cells/isos; mv isos/*.iso /var/lib/cells/isos/; cp cells/policy.d/* /etc/cells/policy.d/; \
     if [ "$PERMISSIVE" = 1 ]; then echo '(typepermissive cells_crosvm_t)' > /tmp/cells_permissive.cil; semodule -N -i /tmp/cells_permissive.cil; fi

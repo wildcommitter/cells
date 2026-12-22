@@ -225,3 +225,15 @@ Firewall rules live in the definition (`firewall = ["tcp dport 25 drop"]`). Each
 accept, drop or reject, from a small character set; cellsd prefixes it with the qube's address and sends all rules to
 sys-firewall at start, after every change and every 30 seconds (sys-firewall forgets them when it restarts).
 Tested: 51 checks, including a rule that cuts work off from one address while it runs.
+
+## Standalone qubes
+`standalone = true` with `iso = "FILE"` (in /var/lib/cells/isos): a full VM with its own sparse disk (`disk_gb`, 64 by
+default) and UEFI variables, run by QEMU (q35, OVMF), because crosvm boots neither ISOs nor UEFI installers. As the
+design allows. QEMU runs as the qube's own host user with `-sandbox on` (no spawning, no privilege changes), VMX/SVM
+hidden unless `nested = true`. Its screen is QEMU's SDL window without GL, connected to the qube's filtered window
+socket, so it carries the qube's label and border. GTK was tried first: its image loaders start helper processes,
+which the sandbox forbids, and it crashed. `cellctl stop` presses the ACPI power button through QEMU's control socket,
+then insists after 20 s. No agent, so nothing can be run in it from the host. QEMU is C and parses guest data: it is
+used only for standalone qubes, and runs in the generic service domain, not cells_crosvm_t.
+Tested with Alpine's virt ISO; a Qubes OS 4.3 install (three levels of virtualisation in QEMU) is on the real hardware
+checklist.

@@ -39,6 +39,8 @@ impl Label {
 pub struct Qube {
     /// Fixes the qube's address, MAC and vsock CID, so none of them change when another qube is added.
     pub id: u8,
+    /// Empty for standalone qubes.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub template: String,
     pub label: Label,
     /// Attached to sys-firewall when true; no network card at all when false.
@@ -60,6 +62,22 @@ pub struct Qube {
     /// Each is matched against packets from this qube only, for example "tcp dport 25 drop".
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub firewall: Vec<String>,
+    /// A full VM with its own disk, like Qubes' standalone HVMs, run by QEMU. No template, no agent.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub standalone: bool,
+    /// An installer ISO in /var/lib/cells/isos, attached while set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub iso: Option<String>,
+    /// Size of a standalone qube's disk, made sparse on first start.
+    #[serde(default = "default_disk", skip_serializing_if = "is_default_disk")]
+    pub disk_gb: u32,
+}
+
+fn default_disk() -> u32 {
+    64
+}
+fn is_default_disk(n: &u32) -> bool {
+    *n == default_disk()
 }
 
 fn default_memory() -> u32 {
@@ -139,8 +157,22 @@ pub fn parse(name: &str, text: &str) -> Result<Qube> {
     if !(FIRST_ID..=LAST_ID).contains(&qube.id) {
         return Err(format!("{name}: id must be between {FIRST_ID} and {LAST_ID}"));
     }
-    if !valid_name(&qube.template) {
-        return Err(format!("{name}: bad template name"));
+    if qube.standalone {
+        if !qube.template.is_empty() || qube.disposable_template {
+            return Err(format!("{name}: a standalone qube has no template and makes no disposables"));
+        }
+        if !(8..=4096).contains(&qube.disk_gb) {
+            return Err(format!("{name}: disk_gb must be 8 to 4096"));
+        }
+        if let Some(iso) = &qube.iso {
+            // A file name in the ISO directory, never a path.
+            let ok = iso.ends_with(".iso") && iso.len() <= 200 && iso.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b)) && !iso.starts_with('.');
+            if !ok {
+                return Err(format!("{name}: iso must be a file name in /var/lib/cells/isos ending in .iso"));
+            }
+        }
+    } else if !valid_name(&qube.template) || qube.iso.is_some() {
+        return Err(format!("{name}: bad template name, or an iso on a qube that is not standalone"));
     }
     if let Some(bad) = qube.firewall.iter().find(|r| !valid_rule(r)) {
         return Err(format!("{name}: firewall rule {bad:?} is not allowed (words, addresses and ports, ending in accept, drop or reject)"));
@@ -233,6 +265,19 @@ mod tests {
         let mut all = BTreeMap::new();
         all.insert("work".to_owned(), q);
         assert_eq!(free_id(&all), Ok(11));
+    }
+
+    #[test]
+    fn standalone_qubes_take_an_iso_by_name_only() {
+        let base = "id = 20\nlabel = \"red\"\nstandalone = true\n";
+        let q = parse("qubes", &format!("{base}iso = \"Qubes-R4.3.0-x86_64.iso\"\nnested = true\n")).unwrap();
+        assert_eq!((q.disk_gb, q.template.as_str()), (64, ""));
+        assert_eq!(parse("qubes", &to_toml(&q)).unwrap(), q);
+        for bad in ["../x.iso", "/etc/shadow.iso", "x.img", ".x.iso", "a b.iso"] {
+            assert!(parse("qubes", &format!("{base}iso = \"{bad}\"\n")).is_err(), "{bad}");
+        }
+        assert!(parse("qubes", &format!("{base}template = \"fedora-minimal\"\n")).is_err());
+        assert!(parse("work", &format!("{WORK}iso = \"x.iso\"\n")).is_err(), "only standalone qubes boot ISOs");
     }
 
     #[test]

@@ -1,5 +1,5 @@
 #!/usr/bin/bash
-# One argument per line, written by cellsd.
+# One argument per line, written by cellsd; the first is the program (crosvm, or QEMU for standalone qubes).
 set -euo pipefail
 mapfile -t args < "/run/cells/q$1.args"
-exec /usr/bin/crosvm "${args[@]}"
+exec "${args[@]}"

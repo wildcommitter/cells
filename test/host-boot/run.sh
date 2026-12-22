@@ -7,7 +7,7 @@ set -euo pipefail
 here=$(dirname "$(realpath "$0")"); work=$(realpath -m "$1"); permissive=${2:-0}
 mkdir -p "$work/ctx/guest" "$work/out"
 cp "$here"/{Containerfile,cells-test.service,export.sh,label.sh,probe.sh} "$work/ctx/"; chmod +x "$work"/ctx/*.sh
-cp -r "$here/cells" "$work/ctx/"; rm -rf "$work"/ctx/guest/{templates,kernels};  chmod -R u+w "$work/ctx"
+cp -r "$here/cells" "$work/ctx/"; mkdir -p "$work/ctx/isos"; cp --reflink=auto "$here"/../../out/isos/alpine-virt-*.iso "$work/ctx/isos/"; rm -rf "$work"/ctx/guest/{templates,kernels};  chmod -R u+w "$work/ctx"
 podman build -q --build-arg PERMISSIVE="$permissive" -t localhost/cells-host-test "$work/ctx"
 rm -f "$work/root.img"; truncate -s 30G "$work/root.img"
 # In the user namespace, so files keep their owners.

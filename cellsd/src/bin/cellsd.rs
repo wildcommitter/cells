@@ -61,12 +61,15 @@ const FIREWALL_PORT: u32 = 5000;
 /// A definition value from the command line, checked by type.
 fn toml_value(key: &str, value: &str) -> Result<String> {
     match key {
-        "network" | "nested" | "autostart" | "disposable_template" => match value {
+        "network" | "nested" | "autostart" | "disposable_template" | "standalone" => match value {
             "on" | "true" | "yes" => Ok("true".into()),
             "off" | "false" | "no" => Ok("false".into()),
             _ => Err(format!("{key} is on or off")),
         },
-        "memory" | "vcpus" => value.parse::<u32>().map(|n| n.to_string()).map_err(|_| format!("{key} is a number")),
+        "memory" | "vcpus" | "disk_gb" => value.parse::<u32>().map(|n| n.to_string()).map_err(|_| format!("{key} is a number")),
+        // An empty iso detaches it; the file name is checked when the definition is parsed.
+        "iso" if value.is_empty() => Ok(String::new()),
+        "iso" if value.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b)) => Ok(format!("\"{value}\"")),
         "label" | "template" if value.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-') => Ok(format!("\"{value}\"")),
         _ => Err(format!("cannot set {key} to {value:?}")),
     }
@@ -138,6 +141,9 @@ impl Daemon {
     }
 
     fn prepare(&self, name: &str, qube: &Qube, disposable: bool) -> Result<()> {
+        if qube.standalone {
+            return self.prepare_standalone(name, qube);
+        }
         let template = self.paths.template(qube);
         if !template.is_file() {
             return Err(format!("template {} is missing", qube.template));
@@ -171,6 +177,47 @@ impl Daemon {
         run("chown", &[&user(qube.id), "--", &text(&file)])
     }
 
+    fn prepare_standalone(&self, name: &str, qube: &Qube) -> Result<()> {
+        let owner = format!("{0}:{0}", user(qube.id));
+        let disk = self.paths.private(name, false);
+        if !disk.exists() {
+            File::create(&disk).and_then(|f| f.set_len(u64::from(qube.disk_gb) << 30)).map_err(|e| format!("disk: {e}"))?;
+        }
+        let vars = self.paths.vars(name);
+        if !vars.exists() {
+            run("cp", &["--", launch::OVMF_VARS, &text(&vars)])?;
+        }
+        if let Some(iso) = &qube.iso {
+            if !self.paths.isos.join(iso).is_file() {
+                return Err(format!("{iso} is not in {}", self.paths.isos.display()));
+            }
+        }
+        run("chown", &[&owner, "--", &text(&disk), &text(&vars)])?;
+        run("chmod", &["0600", "--", &text(&disk), &text(&vars)])?;
+        // QEMU's control socket goes in a directory of the qube's own.
+        let qmp = self.paths.qmp(qube.id);
+        let dir = qmp.parent().ok_or("bad control socket path")?;
+        let _ = fs::remove_dir_all(dir);
+        fs::create_dir(dir).map_err(|e| e.to_string())?;
+        run("chown", &[&owner, "--", &text(dir)])?;
+        run("chmod", &["0700", "--", &text(dir)])?;
+        if qube.network {
+            let (tap, mac, ip) = (qube::tap(qube.id), qube::mac(qube.id), qube::address(qube.id).to_string());
+            run("/usr/libexec/cells/net", &["attach", "cells-down", &tap, &mac, &ip, "leaf", &user(qube.id)])?;
+        }
+        self.ask_session(&["window", name])?;
+        let socket = text(&self.paths.window(name));
+        run("chgrp", &[&user(qube.id), "--", &socket])?;
+        run("chmod", &["0660", "--", &socket])?;
+        // QEMU's GTK window connects to the qube's own filtered window socket.
+        let env = Path::new(RUNTIME).join(format!("q{}.env", qube.id));
+        fs::write(&env, format!("WAYLAND_DISPLAY={socket}\n")).map_err(|e| e.to_string())?;
+        let args = launch::standalone_arguments(&self.paths, name, qube).join("\n");
+        let file = args_file(qube.id);
+        fs::write(&file, args + "\n").map_err(|e| e.to_string())?;
+        run("chown", &[&user(qube.id), "--", &text(&file)])
+    }
+
     /// Undo `prepare`, however far it got.
     fn clean(&self, name: &str) {
         let (network, id, disposable) = match self.state().running.get(name) {
@@ -184,6 +231,8 @@ impl Daemon {
             }
         }
         let _ = (fs::remove_file(self.paths.root(name)), fs::remove_file(args_file(id)));
+        let _ = fs::remove_file(Path::new(RUNTIME).join(format!("q{id}.env")));
+        let _ = fs::remove_dir_all(self.paths.qmp(id).parent().unwrap_or(Path::new("/nonexistent")));
         if disposable {
             let _ = fs::remove_file(self.paths.private(name, true));
         }
@@ -194,8 +243,15 @@ impl Daemon {
 
     /// Asks the qube to shut down, so that its file system is clean, and insists after a while.
     fn stop(&self, name: &str) -> Result<()> {
-        let id = self.state().running.get(name).map(|r| r.qube.id).ok_or(format!("{name} is not running"))?;
-        let _ = stream::connect(qube::cid(id), AGENT_PORT + 1);
+        let (id, standalone) = self.state().running.get(name).map(|r| (r.qube.id, r.qube.standalone)).ok_or(format!("{name} is not running"))?;
+        if standalone {
+            // The ACPI power button, through QEMU's control socket: the guest shuts down by itself.
+            if let Ok(mut qmp) = UnixStream::connect(self.paths.qmp(id)) {
+                let _ = qmp.write_all(b"{\"execute\":\"qmp_capabilities\"}\n{\"execute\":\"system_powerdown\"}\n");
+            }
+        } else {
+            let _ = stream::connect(qube::cid(id), AGENT_PORT + 1);
+        }
         let wait = |limit| {
             let gone = |s: &mut State| s.running.contains_key(name);
             let (state, _) = self.ended.wait_timeout_while(self.state(), limit, gone).unwrap_or_else(|e| e.into_inner());
@@ -211,6 +267,9 @@ impl Daemon {
 
     /// Connects to a qube's agent, waiting for it to boot.
     fn agent(&self, name: &str) -> Result<UnixStream> {
+        if self.definitions()?.get(name).is_some_and(|q| q.standalone) {
+            return Err(format!("{name} is a standalone qube: it has no agent, so nothing can be run in it from here"));
+        }
         let deadline = Instant::now() + START_LIMIT;
         loop {
             let id = self.state().running.get(name).map(|r| r.qube.id).ok_or(format!("{name} stopped"))?;
@@ -273,13 +332,16 @@ impl Daemon {
         if all.contains_key(name) {
             return Err(format!("{name} already exists"));
         }
-        let mut text = format!("id = {}\ntemplate = \"{template}\"\nlabel = \"{label}\"\n", qube::free_id(&all)?);
+        let mut text = format!("id = {}\nlabel = \"{label}\"\n", qube::free_id(&all)?);
+        if !template.is_empty() {
+            text += &format!("template = \"{template}\"\n");
+        }
         for option in options {
             let (key, value) = option.split_once('=').ok_or("options are key=value")?;
             text += &format!("{key} = {}\n", toml_value(key, value)?);
         }
         let q = qube::parse(name, &text)?;
-        if !self.paths.template(&q).is_file() {
+        if !q.standalone && !self.paths.template(&q).is_file() {
             return Err(format!("there is no template {template}"));
         }
         self.save(name, &q).map(|()| format!("created {name} with id {}", q.id))
@@ -311,9 +373,11 @@ impl Daemon {
         if matches!(key, "id" | "firewall") {
             return Err(format!("{key} cannot be set this way"));
         }
-        let line = format!("{key} = {}", toml_value(key, value)?);
+        let value = toml_value(key, value)?;
         let mut lines: Vec<String> = text.lines().filter(|l| !l.starts_with(&format!("{key} ="))).map(String::from).collect();
-        lines.push(line);
+        if !value.is_empty() {
+            lines.push(format!("{key} = {value}"));
+        }
         text = lines.join("\n") + "\n";
         let q = qube::parse(name, &text)?;
         self.save(name, &q)?;
@@ -414,7 +478,10 @@ impl Daemon {
             ["set", name, key, value] => self.set(name, key, value),
             ["firewall", name, ref rules @ ..] => self.set_firewall(name, rules),
             ["remove", name] => self.remove(name),
-            ["start", name] => self.start(name).and_then(|()| self.agent(name)).map(|_| String::new()),
+            ["start", name] => self.start(name).and_then(|()| {
+                let standalone = self.state().running.get(name).is_some_and(|r| r.qube.standalone);
+                if standalone { Ok(String::new()) } else { self.agent(name).map(|_| String::new()) }
+            }),
             ["stop", name] => self.stop(name).map(|()| String::new()),
             ["call", name, service] if valid_service(service) => match self.call(name, service) {
                 Ok((name, agent)) => {

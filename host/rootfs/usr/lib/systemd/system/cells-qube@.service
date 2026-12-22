@@ -11,4 +11,7 @@ ExecStart=/usr/libexec/cells/qube %i
 ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
-ReadWritePaths=/var/lib/cells/run /var/lib/cells/private
+ReadWritePaths=/var/lib/cells/run /var/lib/cells/private /run/cells
+# QEMU's SDL window for standalone qubes connects through the window socket with these.
+Environment=SDL_VIDEODRIVER=wayland XDG_RUNTIME_DIR=/run/cells/q%i HOME=/run/cells/q%i
+EnvironmentFile=-/run/cells/q%i.env

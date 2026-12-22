@@ -97,3 +97,7 @@
 ; Without this SELinux drops the pipe on its way to crosvm, without a log entry.
 (allow cells_crosvm_t unconfined_t (fd (use)))
 (allow cells_crosvm_t unconfined_t (fifo_file (getattr ioctl read write)))
+
+; systemd reads a standalone qube's environment file (its window socket) from /run/cells.
+(allow init_t cells_run_t (dir (getattr search open read)))
+(allow init_t cells_run_t (file (getattr open read)))

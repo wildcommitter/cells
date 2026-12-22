@@ -73,8 +73,19 @@ touch "$XDG_RUNTIME_DIR/cells-yes"; pkill swaynag; sleep 1.5
 is "and then works, without the key in work" "$(run work 'cat ssh.out; ls ~/.ssh* 2>/dev/null | wc -l')" "*vault-key (ED25519)*0"
 run work 'echo keep > keep; echo x > /var/tmp/root' > /dev/null; is "stop" "$(timeout 60 cellctl stop work 2>&1) $(state work)" " stopped"
 is "home survives a restart, the root does not" "$(run work 'cat keep; ls /var/tmp/root 2>&1')" "keep*No such file*"
+# A standalone qube: QEMU boots an installer ISO into the qube's own disk; its screen is a filtered window.
+is "create a standalone qube" "$(cellctl create full --standalone --iso alpine-virt-3.25.1-x86_64.iso orange 2>&1)" "created full with id *"
+is "it starts without an agent" "$(timeout 60 cellctl start full 2>&1)" ""
+for _ in $(seq 100); do [ -n "$(app full)" ] && break; sleep 0.2; done
+is "its screen is a labelled window" "$(app full | cut -d'|' -f2 | cut -d. -f1-2)" "cells.full"
+is "QEMU runs as the qube's own user" "$(ps -o user= -C cells-full | sort -u)" "cells-q16"
+is "nothing can be run in it from the host" "$(run full id)" "*standalone qube*"
+niri msg action screenshot-screen --path /tmp/out/standalone.png -d false > /dev/null 2>&1; sleep 1
+is "it stops" "$(timeout 70 cellctl stop full 2>&1) $(state full)" " stopped"
+is "the ISO can be detached once installed" "$(cellctl set full iso '' 2>&1)$(grep -c '^iso' /etc/cells/qubes.d/full.toml)" "0"
+is "its disk is its own" "$(stat -c '%U %a' /var/lib/cells/private/full.img)" "cells-q* 600"
 # Managing qubes
-is "create a qube" "$(cellctl create bank fedora-minimal green network=on 2>&1) $(cellctl list | awk '$1 == "bank" {print $3}')" "created bank with id 16 green"
+is "create a qube" "$(cellctl create bank fedora-minimal green network=on 2>&1) $(cellctl list | awk '$1 == "bank" {print $3}')" "created bank with id 17 green"
 is "set its label" "$(cellctl set-label bank purple 2>&1)$(grep -c '75507b' /run/cells/niri.kdl)" "1"
 is "a bad value is refused" "$(cellctl set bank memory lots 2>&1)" "*memory is a number*"
 is "set-netvm" "$(cellctl set-netvm bank off 2>&1)$(grep -c '^network = false' /etc/cells/qubes.d/bank.toml)" "1"
@@ -90,7 +101,7 @@ for q in work personal vault lab deb; do timeout 60 cellctl stop $q & done; wait
 is "stopping all leaves nothing running" "$(cellctl list | grep -c running)" 0
 for _ in $(seq 40); do cellctl list | grep -q '^disp' || break; sleep 0.5; done
 is "no ports or channels are left" "$(ls /sys/class/net | grep -c ct-q) $(ls /run/cells/windows | wc -l) $(pgrep -c cells-wlproxy)" "0 0 0"
-is "clone copies a stopped qube with its home" "$(cellctl clone work work2 2>&1) $(run work2 'uname -n; cat keep')" "cloned work to work2 with id 16 work2*keep"
+is "clone copies a stopped qube with its home" "$(cellctl clone work work2 2>&1) $(run work2 'uname -n; cat keep')" "cloned work to work2 with id 17 work2*keep"
 timeout 60 cellctl stop work2 > /dev/null 2>&1
 niri msg action screenshot-screen --path /tmp/out/screen.png -d false > /dev/null 2>&1
 touch /tmp/out/done
