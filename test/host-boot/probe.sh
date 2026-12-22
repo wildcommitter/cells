@@ -73,9 +73,24 @@ touch "$XDG_RUNTIME_DIR/cells-yes"; pkill swaynag; sleep 1.5
 is "and then works, without the key in work" "$(run work 'cat ssh.out; ls ~/.ssh* 2>/dev/null | wc -l')" "*vault-key (ED25519)*0"
 run work 'echo keep > keep; echo x > /var/tmp/root' > /dev/null; is "stop" "$(timeout 60 cellctl stop work 2>&1) $(state work)" " stopped"
 is "home survives a restart, the root does not" "$(run work 'cat keep; ls /var/tmp/root 2>&1')" "keep*No such file*"
+# Managing qubes
+is "create a qube" "$(cellctl create bank fedora-minimal green network=on 2>&1) $(cellctl list | awk '$1 == "bank" {print $3}')" "created bank with id 16 green"
+is "set its label" "$(cellctl set-label bank purple 2>&1)$(grep -c '75507b' /run/cells/niri.kdl)" "1"
+is "a bad value is refused" "$(cellctl set bank memory lots 2>&1)" "*memory is a number*"
+is "set-netvm" "$(cellctl set-netvm bank off 2>&1)$(grep -c '^network = false' /etc/cells/qubes.d/bank.toml)" "1"
+tcp() { run work "timeout 3 bash -c 'exec 3<>/dev/tcp/$1/443' 2>/dev/null && echo yes || echo no"; }
+is "work reaches both addresses" "$(tcp 1.1.1.1) $(tcp 1.0.0.1)" "yes yes"
+cellctl firewall work 'ip daddr 1.1.1.1 drop' > /dev/null; sleep 3
+is "a firewall rule in work's definition applies while it runs" "$(tcp 1.1.1.1) $(tcp 1.0.0.1) $(grep -c 1.1.1.1 /etc/cells/qubes.d/work.toml)" "no yes 1"
+is "a rule that is not one rule is refused" "$(cellctl firewall work 'drop; flush ruleset' 2>&1)" "*not allowed*"
+cellctl firewall work > /dev/null; sleep 3
+is "and clearing it opens it again" "$(tcp 1.1.1.1)" "yes"
+is "remove keeps nothing but the home" "$(cellctl remove bank 2>&1 | grep -c removed) $(cellctl list | grep -c '^bank')" "1 0"
 for q in work personal vault lab deb; do timeout 60 cellctl stop $q & done; wait; sleep 1
 is "stopping all leaves nothing running" "$(cellctl list | grep -c running)" 0
 for _ in $(seq 40); do cellctl list | grep -q '^disp' || break; sleep 0.5; done
 is "no ports or channels are left" "$(ls /sys/class/net | grep -c ct-q) $(ls /run/cells/windows | wc -l) $(pgrep -c cells-wlproxy)" "0 0 0"
+is "clone copies a stopped qube with its home" "$(cellctl clone work work2 2>&1) $(run work2 'uname -n; cat keep')" "cloned work to work2 with id 16 work2*keep"
+timeout 60 cellctl stop work2 > /dev/null 2>&1
 niri msg action screenshot-screen --path /tmp/out/screen.png -d false > /dev/null 2>&1
 touch /tmp/out/done

@@ -51,6 +51,25 @@ struct Daemon {
     ended: Condvar,
     /// The helper in the user's graphical session. One request at a time.
     session: Mutex<Option<Session>>,
+    firewall_dirty: Mutex<bool>,
+    firewall_wake: Condvar,
+}
+
+const SYS_FIREWALL_CID: u32 = 1001;
+const FIREWALL_PORT: u32 = 5000;
+
+/// A definition value from the command line, checked by type.
+fn toml_value(key: &str, value: &str) -> Result<String> {
+    match key {
+        "network" | "nested" | "autostart" | "disposable_template" => match value {
+            "on" | "true" | "yes" => Ok("true".into()),
+            "off" | "false" | "no" => Ok("false".into()),
+            _ => Err(format!("{key} is on or off")),
+        },
+        "memory" | "vcpus" => value.parse::<u32>().map(|n| n.to_string()).map_err(|_| format!("{key} is a number")),
+        "label" | "template" if value.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-') => Ok(format!("\"{value}\"")),
+        _ => Err(format!("cannot set {key} to {value:?}")),
+    }
 }
 
 struct Session {
@@ -231,6 +250,134 @@ impl Daemon {
         Ok(lines.join("\n"))
     }
 
+    fn definitions(&self) -> Result<std::collections::BTreeMap<String, Qube>> {
+        qube::load(Path::new(QUBES))
+    }
+
+    /// Writes a definition after checking it reads back; atomic, so cellsd never sees half a file.
+    fn save(&self, name: &str, q: &Qube) -> Result<()> {
+        let text = qube::to_toml(q);
+        qube::parse(name, &text)?;
+        let path = Path::new(QUBES).join(format!("{name}.toml"));
+        let new = path.with_extension("toml.new");
+        fs::write(&new, text).and_then(|()| fs::rename(&new, &path)).map_err(|e| e.to_string())?;
+        if let Err(e) = self.write_colours() {
+            eprintln!("{e}");
+        }
+        self.firewall_changed();
+        Ok(())
+    }
+
+    fn create(&self, name: &str, template: &str, label: &str, options: &[&str]) -> Result<String> {
+        let all = self.definitions()?;
+        if all.contains_key(name) {
+            return Err(format!("{name} already exists"));
+        }
+        let mut text = format!("id = {}\ntemplate = \"{template}\"\nlabel = \"{label}\"\n", qube::free_id(&all)?);
+        for option in options {
+            let (key, value) = option.split_once('=').ok_or("options are key=value")?;
+            text += &format!("{key} = {}\n", toml_value(key, value)?);
+        }
+        let q = qube::parse(name, &text)?;
+        if !self.paths.template(&q).is_file() {
+            return Err(format!("there is no template {template}"));
+        }
+        self.save(name, &q).map(|()| format!("created {name} with id {}", q.id))
+    }
+
+    fn clone_qube(&self, from: &str, to: &str) -> Result<String> {
+        let all = self.definitions()?;
+        let mut q = all.get(from).cloned().ok_or(format!("no qube named {from}"))?;
+        if all.contains_key(to) {
+            return Err(format!("{to} already exists"));
+        }
+        if self.state().running.contains_key(from) {
+            return Err(format!("stop {from} first, so its home is copied in a consistent state"));
+        }
+        q.id = qube::free_id(&all)?;
+        q.autostart = false;
+        qube::parse(to, &qube::to_toml(&q))?;
+        let source = self.paths.private(from, false);
+        if source.exists() {
+            run("cp", &["--reflink=auto", "--sparse=always", "--", &text(&source), &text(&self.paths.private(to, false))])?;
+        }
+        self.save(to, &q).map(|()| format!("cloned {from} to {to} with id {}", q.id))
+    }
+
+    /// label, network (the doc's netvm), memory, vcpus, nested, autostart, template, disposable_template.
+    /// Labels and firewall rules apply at once; the rest at the next start.
+    fn set(&self, name: &str, key: &str, value: &str) -> Result<String> {
+        let mut text = qube::to_toml(self.definitions()?.get(name).ok_or(format!("no qube named {name}"))?);
+        if matches!(key, "id" | "firewall") {
+            return Err(format!("{key} cannot be set this way"));
+        }
+        let line = format!("{key} = {}", toml_value(key, value)?);
+        let mut lines: Vec<String> = text.lines().filter(|l| !l.starts_with(&format!("{key} ="))).map(String::from).collect();
+        lines.push(line);
+        text = lines.join("\n") + "\n";
+        let q = qube::parse(name, &text)?;
+        self.save(name, &q)?;
+        let running = self.state().running.contains_key(name);
+        Ok(if running && key != "label" { format!("{name}: {key} applies at the next start") } else { String::new() })
+    }
+
+    fn set_firewall(&self, name: &str, rules: &[&str]) -> Result<String> {
+        let mut q = self.definitions()?.remove(name).ok_or(format!("no qube named {name}"))?;
+        q.firewall = rules.iter().map(|r| r.to_string()).collect();
+        self.save(name, &q).map(|()| String::new())
+    }
+
+    fn remove(&self, name: &str) -> Result<String> {
+        if self.state().running.contains_key(name) {
+            return Err(format!("stop {name} first"));
+        }
+        self.definitions()?.remove(name).ok_or(format!("no qube named {name}"))?;
+        fs::remove_file(Path::new(QUBES).join(format!("{name}.toml"))).map_err(|e| e.to_string())?;
+        let private = self.paths.private(name, false);
+        if private.exists() {
+            // Kept, not deleted: removing a qube must not lose its owner's files by accident.
+            let kept = private.with_extension(format!("removed-{}", std::process::id()));
+            fs::rename(&private, &kept).map_err(|e| e.to_string())?;
+            return Ok(format!("removed {name}; its home is kept as {}", kept.display()));
+        }
+        Ok(format!("removed {name}"))
+    }
+
+    fn firewall_changed(&self) {
+        *self.firewall_dirty.lock().unwrap_or_else(|e| e.into_inner()) = true;
+        self.firewall_wake.notify_all();
+    }
+
+    /// Sends every qube's rules to sys-firewall, which replaces all of them at once.
+    fn push_firewall(&self) -> Result<()> {
+        let rules = qube::firewall_rules(self.definitions()?.values());
+        let mut firewall = stream::connect(SYS_FIREWALL_CID, FIREWALL_PORT).map_err(|e| format!("sys-firewall: {e}"))?;
+        stream::handshake_timeout(&firewall, true).map_err(|e| e.to_string())?;
+        firewall.write_all((rules.join("\n") + "\n").as_bytes()).map_err(|e| e.to_string())?;
+        firewall.shutdown(std::net::Shutdown::Write).map_err(|e| e.to_string())?;
+        let mut answer = String::new();
+        io::Read::read_to_string(&mut firewall, &mut answer).map_err(|e| e.to_string())?;
+        if answer.trim() == "ok" { Ok(()) } else { Err(format!("sys-firewall refused the rules: {}", answer.trim())) }
+    }
+
+    /// At start, after every change, and every 30 seconds in case sys-firewall restarted with no rules.
+    fn firewall_loop(&self) {
+        let mut last: Option<Result<()>> = None;
+        loop {
+            let result = self.push_firewall();
+            if last.as_ref() != Some(&result) {
+                match &result {
+                    Ok(()) => eprintln!("firewall: rules sent to sys-firewall"),
+                    Err(e) => eprintln!("firewall: {e}"),
+                }
+            }
+            last = Some(result);
+            let dirty = self.firewall_dirty.lock().unwrap_or_else(|e| e.into_inner());
+            let (mut dirty, _) = self.firewall_wake.wait_timeout_while(dirty, Duration::from_secs(30), |d| !*d).unwrap_or_else(|e| e.into_inner());
+            *dirty = false;
+        }
+    }
+
     /// Border colours for niri, one rule per qube and one per possible disposable's template colour.
     fn write_colours(&self) -> Result<()> {
         let mut rules = String::new();
@@ -262,6 +409,11 @@ impl Daemon {
                 return Ok(());
             }
             ["list"] => self.list(),
+            ["create", name, template, label, ref options @ ..] => self.create(name, template, label, options),
+            ["clone", from, to] => self.clone_qube(from, to),
+            ["set", name, key, value] => self.set(name, key, value),
+            ["firewall", name, ref rules @ ..] => self.set_firewall(name, rules),
+            ["remove", name] => self.remove(name),
             ["start", name] => self.start(name).and_then(|()| self.agent(name)).map(|_| String::new()),
             ["stop", name] => self.stop(name).map(|()| String::new()),
             ["call", name, service] if valid_service(service) => match self.call(name, service) {
@@ -370,7 +522,11 @@ fn main() {
         state: Mutex::default(),
         ended: Condvar::new(),
         session: Mutex::new(None),
+        firewall_dirty: Mutex::new(false),
+        firewall_wake: Condvar::new(),
     });
+    let firewall = daemon.clone();
+    thread::spawn(move || firewall.firewall_loop());
     let (control, guests) = match listen().and_then(|c| Ok((c, VsockListener::bind_with_cid_port(VMADDR_CID_ANY, HOST_PORT)?))) {
         Ok(both) => both,
         Err(e) => {

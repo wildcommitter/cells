@@ -215,3 +215,13 @@ throwaway Fedora Cloud VM (image checked against Fedora's signed CHECKSUM); noth
   `efi.automount` on the qcow2. `bootc status` does not name the image in the report yet. QEMU crashes on exit in
   its EGL code; it does not affect the guests.
 - Not tested: the interactive installer, real UEFI firmware, Secure Boot.
+
+## Managing qubes and their firewall rules
+`cellctl create`, `clone`, `set` (label, network, memory, vcpus, nested, autostart, template), `set-label`, `set-netvm`,
+`firewall` and `remove`. cellsd writes the definition atomically after checking it reads back. Labels apply at once;
+other settings at the next start. `remove` keeps the qube's home under a new name. `clone` refuses a running qube.
+
+Firewall rules live in the definition (`firewall = ["tcp dport 25 drop"]`). Each must be one nftables rule ending in
+accept, drop or reject, from a small character set; cellsd prefixes it with the qube's address and sends all rules to
+sys-firewall at start, after every change and every 30 seconds (sys-firewall forgets them when it restarts).
+Tested: 51 checks, including a rule that cuts work off from one address while it runs.

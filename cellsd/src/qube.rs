@@ -1,12 +1,12 @@
 //! Qube definitions: one TOML file per qube, `/etc/cells/qubes.d/NAME.toml`.
 use std::{collections::BTreeMap, fs, net::Ipv4Addr, path::Path};
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 pub type Result<T> = std::result::Result<T, String>;
 
 /// Border colours, in Qubes' order of trust.
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum Label {
     Red,
@@ -34,7 +34,7 @@ impl Label {
     }
 }
 
-#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Qube {
     /// Fixes the qube's address, MAC and vsock CID, so none of them change when another qube is added.
@@ -56,6 +56,10 @@ pub struct Qube {
     /// Disposables are started from this qube; its own private volume is never kept.
     #[serde(default)]
     pub disposable_template: bool,
+    /// nftables rules for this qube's traffic, applied in sys-firewall in order, before the default (accept).
+    /// Each is matched against packets from this qube only, for example "tcp dport 25 drop".
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub firewall: Vec<String>,
 }
 
 fn default_memory() -> u32 {
@@ -92,6 +96,36 @@ pub fn valid_name(name: &str) -> bool {
         && bytes.iter().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'-')
 }
 
+/// A rule is a fragment of an nftables rule. sys-firewall trusts the host, but the rule must stay one rule:
+/// no statements other than the verdict, no newlines, no comments.
+pub fn valid_rule(rule: &str) -> bool {
+    let words: Vec<&str> = rule.split_whitespace().collect();
+    let allowed = |w: &&str| w.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b".:/,{}-".contains(&b));
+    (1..=200).contains(&rule.len())
+        && rule.bytes().all(|b| b == b' ' || b.is_ascii_graphic())
+        && words.iter().all(allowed)
+        && matches!(words.last(), Some(&"accept" | &"drop" | &"reject"))
+        && words.iter().filter(|w| matches!(**w, "accept" | "drop" | "reject" | "jump" | "goto" | "queue")).count() == 1
+}
+
+/// The rules sys-firewall gets for all qubes, one per line, each limited to the qube's own address.
+pub fn firewall_rules<'a>(qubes: impl IntoIterator<Item = &'a Qube>) -> Vec<String> {
+    let mut rules = Vec::new();
+    for qube in qubes.into_iter().filter(|q| q.network) {
+        rules.extend(qube.firewall.iter().map(|r| format!("ip saddr {} {r}", address(qube.id))));
+    }
+    rules
+}
+
+pub fn to_toml(qube: &Qube) -> String {
+    toml::to_string(qube).expect("a qube always serialises")
+}
+
+/// The lowest id no other qube uses.
+pub fn free_id(qubes: &BTreeMap<String, Qube>) -> Result<u8> {
+    (FIRST_ID..=LAST_ID).find(|id| qubes.values().all(|q| q.id != *id)).ok_or_else(|| "no free qube id left".into())
+}
+
 /// Used by the system, or easy to mistake for it.
 fn reserved(name: &str) -> bool {
     name == "host" || name == "dom0" || name.starts_with("sys-") || name.starts_with("disp")
@@ -107,6 +141,9 @@ pub fn parse(name: &str, text: &str) -> Result<Qube> {
     }
     if !valid_name(&qube.template) {
         return Err(format!("{name}: bad template name"));
+    }
+    if let Some(bad) = qube.firewall.iter().find(|r| !valid_rule(r)) {
+        return Err(format!("{name}: firewall rule {bad:?} is not allowed (words, addresses and ports, ending in accept, drop or reject)"));
     }
     if !(256..=65536).contains(&qube.memory) || !(1..=64).contains(&qube.vcpus) {
         return Err(format!("{name}: memory must be 256 to 65536 MiB and vcpus 1 to 64"));
@@ -176,6 +213,26 @@ mod tests {
         fs::write(dir.join("bank.toml"), WORK).unwrap();
         assert!(load(&dir).unwrap_err().contains("same id"));
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn firewall_rules_stay_single_rules_for_their_own_qube() {
+        let q = parse("work", &format!("{WORK}network = true\nfirewall = [\"tcp dport 25 drop\", \"ip daddr 192.168.0.0/16 reject\"]\n")).unwrap();
+        assert_eq!(firewall_rules([&q]), ["ip saddr 10.137.1.10 tcp dport 25 drop", "ip saddr 10.137.1.10 ip daddr 192.168.0.0/16 reject"]);
+        for bad in ["tcp dport 25", "drop; flush ruleset", "accept\naccept", "accept comment \"x\"", "drop accept", "jump x drop", "DROP", ""] {
+            assert!(!valid_rule(bad), "{bad:?}");
+        }
+        let offline = parse("vault", "id = 11\ntemplate = \"t\"\nlabel = \"black\"\nfirewall = [\"drop\"]\n").unwrap();
+        assert!(firewall_rules([&offline]).is_empty(), "no network, nothing to filter");
+    }
+
+    #[test]
+    fn written_definitions_read_back_the_same() {
+        let q = parse("work", &format!("{WORK}network = true\nfirewall = [\"tcp dport 25 drop\"]\n")).unwrap();
+        assert_eq!(parse("work", &to_toml(&q)).unwrap(), q);
+        let mut all = BTreeMap::new();
+        all.insert("work".to_owned(), q);
+        assert_eq!(free_id(&all), Ok(11));
     }
 
     #[test]

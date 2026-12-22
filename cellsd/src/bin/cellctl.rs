@@ -19,6 +19,14 @@ use cells::{
 const USAGE: &str = "usage: cellctl COMMAND
 
   list                     all qubes and whether they run
+  create NAME TEMPLATE LABEL [KEY=VALUE]...
+                           a new qube, for example: create bank fedora-work green network=on
+  clone FROM TO            a copy of a stopped qube, home included
+  set NAME KEY VALUE       label, network, memory, vcpus, nested, autostart, template
+  set-label NAME LABEL     the same as set NAME label LABEL
+  set-netvm NAME on|off    the same as set NAME network on|off
+  firewall NAME RULE...    replace its firewall rules, for example: firewall work 'tcp dport 25 drop'
+  remove NAME              forget a stopped qube; its home is kept
   start NAME               start a qube and wait until it is ready
   stop NAME                shut a qube down
   run NAME COMMAND...      run a shell command in a qube, starting it if needed
@@ -31,6 +39,9 @@ fn main() {
     let args: Vec<String> = env::args().skip(1).collect();
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
     let result = match words[..] {
+        ["set-label", name, label] => print_request(&["set", name, "label", label]),
+        ["set-netvm", name, value] => print_request(&["set", name, "network", value]),
+        ["create", _, _, _, ..] | ["clone", _, _] | ["set", _, _, _] | ["firewall", _, ..] | ["remove", _] => print_request(&words),
         ["list"] | ["start" | "stop", _] => request(&words).and_then(|(mut reader, _)| {
             let mut text = String::new();
             reader.read_to_string(&mut text)?;
@@ -53,6 +64,16 @@ fn main() {
         eprintln!("cellctl: {e}");
         exit(1);
     }
+}
+
+fn print_request(words: &[&str]) -> io::Result<()> {
+    let (mut reader, _) = request(words)?;
+    let mut text = String::new();
+    reader.read_to_string(&mut text)?;
+    if !text.is_empty() {
+        println!("{text}");
+    }
+    Ok(())
 }
 
 fn request(words: &[&str]) -> io::Result<(BufReader<UnixStream>, UnixStream)> {
