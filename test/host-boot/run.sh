@@ -14,10 +14,11 @@ rm -f "$work/root.img"; truncate -s 30G "$work/root.img"
 podman unshare bash -euc '
   m=$(podman image mount localhost/cells-host-test); trap "podman image unmount localhost/cells-host-test >/dev/null" EXIT
   k=$(ls -d "$m"/usr/lib/modules/*/ | head -1); cp "$k/vmlinuz" "$k/initramfs.img" "$1/"
-  cp "$m/usr/lib/bootc/kargs.d/10-secureblue.toml" "$1/"
+  cat "$m"/usr/lib/bootc/kargs.d/*.toml > "$1/kargs.toml"
   mkfs.ext4 -q -E lazy_itable_init=1 -d "$m" "$1/root.img"' _ "$work"
 chmod u+rw "$work"/{vmlinuz,initramfs.img}
-kargs=$(python3 -Ic 'import tomllib,sys;print(" ".join(tomllib.load(open(sys.argv[1],"rb"))["kargs"]))' "$work/10-secureblue.toml")
+# Every kargs.d file, as bootc would apply them.
+kargs=$(python3 -Ic 'import re,sys;print(" ".join(re.findall(r"\"([^\"]+)\"", "".join(l.split("#")[0] for l in open(sys.argv[1]) if "match-architectures" not in l))))' "$work/kargs.toml")
 vm() { # vm TIMEOUT KARGS
   timeout "$1" qemu-system-x86_64 -name cells-host-test -machine q35,accel=kvm,kernel-irqchip=split -cpu host -smp 8 -m 14G -nodefaults -no-reboot \
     -device intel-iommu,intremap=on,caching-mode=on -netdev user,id=wan -device e1000e,netdev=wan \

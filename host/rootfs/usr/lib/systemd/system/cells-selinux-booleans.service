@@ -1,0 +1,14 @@
+[Unit]
+Description=SELinux booleans for a qube host (from secureblue's audit)
+# semanage cannot store booleans during an image build, so they are set at every boot, before any session.
+DefaultDependencies=no
+After=local-fs.target
+Before=sysinit.target display-manager.service
+ConditionSecurity=selinux
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# Trivalent may not start flatpaks: a confinement escape, and the host runs neither.
+ExecStart=/usr/sbin/setsebool trivalent_exec_flatpaks off
+[Install]
+WantedBy=sysinit.target

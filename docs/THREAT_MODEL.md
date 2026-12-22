@@ -59,3 +59,17 @@ read the clipboard of other qubes, or use another qube's services without permis
 3. secureblue's own audit (`ujust audit-secureblue`) has not been run on the image.
 4. The private signing key has no password, and lives on the build machine.
 5. Nothing has run on the real hardware; see `REAL_HARDWARE.md`.
+
+## secureblue's audit (`ujust audit-secureblue`), on the host image in QEMU
+Run by the host boot test. Changed in the image: `ia32_emulation=0`, and `trivalent_exec_flatpaks` set off at every boot (semanage cannot store it during the build).
+Random MAC addresses apply in sys-net, which holds the network cards. The rest:
+
+| Finding | Status |
+|---|---|
+| MAC randomization (host) | Not applicable: the host has no network cards. sys-net randomises the MAC of the physical cards. |
+| DNSSEC, secure DNS, DNS over HTTPS | Not applicable: the host has no network. DNS is resolved in sys-net. |
+| USBGuard not enabled | Owner's step: its policy lists the machine's own devices. Run `ujust setup-usbguard` on the real machine after install, with keyboard and mouse plugged in. |
+| `nosmt=force` missing | Owner's choice: about a third less CPU on the i7-14700KF in exchange for SMT side channels between qubes. Recommended for a qube host; not set by default yet. |
+| Unstable kernel arguments missing | secureblue calls them unstable; left out. |
+| Webcam module enabled | Owner's choice: `ujust set-webcam-modules off`. Webcams for qubes need sys-usb, not built yet. |
+| Secure Boot | QEMU had none; check on real hardware. secureblue's own keys must be enrolled. |

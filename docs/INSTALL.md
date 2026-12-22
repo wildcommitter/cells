@@ -21,6 +21,10 @@ Write the ISO to a USB stick, boot it and follow Anaconda. It installs from the 
 the host never gets one. Use Btrfs. On first boot cells unpacks its templates and defines `work` and `default-dvm`;
 `sys-net` takes every network card.
 
+After the first login, as secureblue recommends: `ujust setup-usbguard` with your keyboard and mouse plugged in, and
+consider `nosmt=force` (see THREAT_MODEL.md). Then run `ujust audit-secureblue`; THREAT_MODEL.md explains the findings
+that are expected on cells.
+
 Before you install on the real machine, read `REAL_HARDWARE.md`: some things can only be checked there.
 
 ## Use
