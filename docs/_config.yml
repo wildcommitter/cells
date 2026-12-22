@@ -1,0 +1,9 @@
+title: cells
+description: A Qubes-like desktop on KVM microVMs, on a hardened Fedora host
+theme: jekyll-theme-midnight
+plugins:
+  - jekyll-relative-links
+relative_links:
+  enabled: true
+exclude:
+  - "*.sh"
