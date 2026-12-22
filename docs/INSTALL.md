@@ -2,6 +2,9 @@
 
 ## Build
 Everything is rootless and runs from the repository root. Needs Nix with flakes, podman, QEMU and about 60 GB free.
+The flake wraps the steps below: `nix run .#build-templates`, `nix run .#build-host`, `nix run .#build-iso`, and
+`nix run .#test` for the tests. `nix flake check` runs the unit tests and the fast Wayland filter test. Steps that
+need podman or a VM are apps, not sandboxed builds: their output depends on the network and is not reproducible.
 
 1. Kernels, templates and the host image: `host/build.sh out` (about an hour the first time).
 2. Installer image: `podman build -t localhost/cells-installer:dev iso/installer`.

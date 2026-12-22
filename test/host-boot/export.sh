@@ -9,6 +9,7 @@ cd /run/results || exit 1
   ls -lZ /dev/vfio; systemctl status --no-pager -n 25 cells-net 'cells-sys@*' cellsd; journalctl -b --no-pager -o cat -u cellsd; } > net.txt 2>&1
 { ausearch -m avc,user_avc -ts boot 2>/dev/null || journalctl -b -k -g 'avc:' --no-pager; } > avc.txt
 ausearch -m seccomp -ts boot > seccomp.txt 2>&1
+timeout 120 /usr/libexec/secureblue/audit_secureblue.py > audit.txt 2>&1 || echo "audit exit $?" >> audit.txt
 journalctl -b --no-pager > journal.txt
 stty -F /dev/ttyS1 raw 2>/dev/null
 tar cz . | base64 > /dev/ttyS1; echo END > /dev/ttyS1; sleep 1

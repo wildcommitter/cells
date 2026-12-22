@@ -139,7 +139,9 @@ mod tests {
         fs::create_dir_all(dir.join("docs/sub")).unwrap();
         fs::write(dir.join("docs/a.txt"), "hello").unwrap();
         fs::write(dir.join("docs/sub/run"), "#!/bin/sh").unwrap();
-        fs::set_permissions(dir.join("docs/sub/run"), fs::Permissions::from_mode(0o4755)).unwrap();
+        // setuid shows that such bits never cross; build sandboxes forbid setting it, so plain 0755 there.
+        let run = dir.join("docs/sub/run");
+        fs::set_permissions(&run, fs::Permissions::from_mode(0o4755)).or_else(|_| fs::set_permissions(&run, fs::Permissions::from_mode(0o755))).unwrap();
         std::os::unix::fs::symlink("/etc/shadow", dir.join("docs/link")).unwrap();
         let mut stream = Vec::new();
         send(&[dir.join("docs")], &mut stream).unwrap();

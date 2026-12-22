@@ -21,11 +21,27 @@
         cargoLock.lockFile = ./wlproxy/Cargo.lock;
         meta.mainProgram = "cells-wlctx";
       };
+      cells = pkgs.rustPlatform.buildRustPackage {
+        pname = "cells";
+        version = "0.1.0";
+        src = ./cellsd;
+        cargoLock.lockFile = ./cellsd/Cargo.lock;
+      };
+      # Steps that need podman, root in a VM or the network are apps, not sandboxed derivations.
+      app = name: text: {
+        type = "app";
+        program = "${pkgs.writeShellScript name ''
+          set -euo pipefail
+          cd "$(git rev-parse --show-toplevel)"
+          export PATH=${pkgs.lib.makeBinPath (with pkgs; [ mkosi-full dnf5 rpm e2fsprogs apt dpkg zstd qemu-utils dosfstools mtools ])}:$PATH
+          ${text}
+        ''}";
+      };
       spike = import ./test/spike-display { inherit nixpkgs pkgs system wlproxy crosvm; };
     in
     {
       packages.${system} = {
-        inherit wlproxy crosvm;
+        inherit wlproxy crosvm cells;
         guest-kernel = import ./guest/kernel { inherit pkgs; };
         guest-kernel-nested = import ./guest/kernel {
           inherit pkgs;
@@ -47,16 +63,35 @@
         spike-guest = spike.guest;
       };
 
-      apps.${system}.spike-display = {
+      apps.${system} = {
+        build-templates = app "build-templates" ''
+          for t in fedora-minimal fedora-work fedora-dvm debian-minimal sys-net sys-firewall; do guest/build.sh "$t" "out/tpl-$t"; done
+        '';
+        build-host = app "build-host" ''SKIP_TEMPLATES=''${SKIP_TEMPLATES:-} host/build.sh out "''${1:-localhost/cells-host:dev}"'';
+        build-iso = app "build-iso" ''
+          podman build -t localhost/cells-installer:dev iso/installer
+          iso/build-in-vm.sh "''${1:-localhost/cells-host:dev}" localhost/cells-installer:dev out
+        '';
+        test = app "test" ''
+          nix build .#checks.x86_64-linux.wlproxy .#checks.x86_64-linux.cells --no-link -L
+          test/net/run.sh
+          test/host-boot/run.sh out/hb
+          echo; grep -E '^(ok|FAIL)' out/hb/out/probe.log; ! grep -q '^FAIL' out/hb/out/probe.log
+        '';
+        spike-display = {
         type = "app";
         program = "${spike.run}/bin/spike-display";
         meta.description = "Show a crosvm guest window on niri inside a headless QEMU VM";
       };
+      };
 
-      checks.${system}.wlproxy = pkgs.runCommand "wlproxy-test" {
+      checks.${system} = {
+        inherit cells;
+        wlproxy = pkgs.runCommand "wlproxy-test" {
         nativeBuildInputs = with pkgs; [ sway-unwrapped foot jq wayland-utils wayland-proxy-virtwl wlproxy wtype wl-clipboard python3 ];
         FONTCONFIG_FILE = pkgs.makeFontsConf { fontDirectories = [ pkgs.dejavu_fonts ]; };
       } "mkdir -p /tmp; HOME=$TMPDIR bash ${./test/wlproxy/run.sh} && touch $out";
+      };
 
       devShells.${system}.default = pkgs.mkShell {
         packages = with pkgs; [
