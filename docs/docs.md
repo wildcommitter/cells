@@ -1,4 +1,9 @@
+---
+title: Documentation
+---
 # cells documentation
+
+[← back to the front page](./)
 
 A Qubes-like desktop on one Fedora host with KVM: every program runs in a small VM, and the host only draws the
 windows. **It has run only in QEMU so far.** Source: [github.com/wildcommitter/cells](https://github.com/wildcommitter/cells).
