@@ -10,6 +10,8 @@ cp "$here"/{Containerfile,cells-test.service,export.sh,label.sh,probe.sh} "$work
 cp -r "$here/cells" "$work/ctx/"; mkdir -p "$work/ctx/isos"; cp --reflink=auto "$here"/../../out/isos/alpine-virt-*.iso "$work/ctx/isos/"; rm -rf "$work"/ctx/guest/{templates,kernels};  chmod -R u+w "$work/ctx"
 podman build -q --build-arg PERMISSIVE="$permissive" -t localhost/cells-host-test "$work/ctx"
 rm -f "$work/root.img"; truncate -s 30G "$work/root.img"
+# A USB stick on its own controller, for sys-usb.
+rm -f "$work/stick.img"; truncate -s 64M "$work/stick.img"
 # In the user namespace, so files keep their owners.
 podman unshare bash -euc '
   m=$(podman image mount localhost/cells-host-test); trap "podman image unmount localhost/cells-host-test >/dev/null" EXIT
@@ -24,6 +26,7 @@ vm() { # vm TIMEOUT KARGS
     -device intel-iommu,intremap=on,caching-mode=on -netdev user,id=wan -device e1000e,netdev=wan \
     -kernel "$work/vmlinuz" -initrd "$work/initramfs.img" -append "root=/dev/vda rw console=ttyS0 $2" \
     -drive file="$work/root.img",format=raw,if=virtio,cache=unsafe -device virtio-vga-gl -display egl-headless \
+    -device qemu-xhci,id=usbtest -drive if=none,id=stick,format=raw,file="$work/stick.img" -device usb-storage,bus=usbtest.0,drive=stick \
     -device virtio-rng-pci -serial file:"$work/out/console.log" -serial file:"$work/out/results.b64" || echo "vm exit $?"
 }
 # A rootless build cannot store SELinux labels: label the disk from inside a VM first.

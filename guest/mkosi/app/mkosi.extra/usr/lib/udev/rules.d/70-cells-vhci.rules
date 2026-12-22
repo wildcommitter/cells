@@ -1,0 +1,2 @@
+# The qube's user attaches devices lent by sys-usb (cells.USBImport runs as that user).
+ACTION=="add", SUBSYSTEM=="platform", KERNEL=="vhci_hcd.0", RUN+="/usr/bin/chown user /sys%p/attach /sys%p/detach"

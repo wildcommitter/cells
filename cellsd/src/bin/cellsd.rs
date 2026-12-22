@@ -2,7 +2,7 @@
 use std::{
     collections::HashMap,
     fs::{self, File},
-    io::{self, BufReader, Write},
+    io::{self, BufReader, Read, Write},
     os::unix::{
         fs::{FileTypeExt, PermissionsExt},
         net::{UnixListener, UnixStream},
@@ -20,8 +20,9 @@ use cells::{
     launch::{self, Paths},
     policy::{Policy, NEW_DISPOSABLE},
     qube::{self, Qube, Result, DISPOSABLE_IDS},
-    request::{valid_service, AGENT_PORT, HOST_PORT},
+    request::{self, valid_service, AGENT_PORT, HOST_PORT},
     stream,
+    usb,
 };
 use vsock::{VsockListener, VMADDR_CID_ANY};
 
@@ -39,6 +40,14 @@ struct Running {
 #[derive(Default)]
 struct State {
     running: HashMap<String, Running>,
+    /// USB devices of sys-usb lent to a qube, by bus id.
+    usb: HashMap<String, Lent>,
+}
+
+/// A device lent over USB/IP: the qube it went to, and both ends of the connection the host splices.
+struct Lent {
+    qube: String,
+    ends: (UnixStream, UnixStream),
 }
 
 struct Daemon {
@@ -317,6 +326,85 @@ impl Daemon {
         Ok(lines.join("\n"))
     }
 
+    /// A service of sys-usb's agent, through Cloud Hypervisor's hybrid vsock: CONNECT PORT, then OK.
+    fn sys_usb(&self, service: &str) -> Result<UnixStream> {
+        let mut socket = UnixStream::connect(usb::SYS_USB_VSOCK).map_err(|e| format!("sys-usb is not running: {e}"))?;
+        socket.set_read_timeout(Some(Duration::from_secs(10))).map_err(|e| e.to_string())?;
+        socket.write_all(format!("CONNECT {AGENT_PORT}\n").as_bytes()).map_err(|e| e.to_string())?;
+        let answer = request::read_line(&mut socket).map_err(|e| format!("sys-usb: {e}"))?;
+        if !answer.starts_with("OK ") {
+            return Err("sys-usb's agent is not up yet".into());
+        }
+        socket.set_read_timeout(None).map_err(|e| e.to_string())?;
+        broker::serve(socket, service, "host")
+    }
+
+    /// sys-usb's devices, checked and cleaned (cells::usb), with the qube each is lent to.
+    fn usb_list(&self) -> Result<String> {
+        let mut text = String::new();
+        let mut from = self.sys_usb("cells.USBList")?;
+        from.set_read_timeout(Some(Duration::from_secs(10))).map_err(|e| e.to_string())?;
+        (&mut from).take(64 * 1024).read_to_string(&mut text).map_err(|e| format!("sys-usb: {e}"))?;
+        let state = self.state();
+        let lines: Vec<String> = usb::parse_list(&text)
+            .into_iter()
+            .map(|d| {
+                let to = state.usb.get(&d.busid).map_or("-", |l| l.qube.as_str());
+                format!("{}\t{}\t{}\t{to}", d.busid, d.id, d.description)
+            })
+            .collect();
+        Ok(lines.join("\n"))
+    }
+
+    /// Lends a device: sys-usb binds it to usbip-host and gives the kernel its end; the qube attaches its end
+    /// to its virtual host controller; the host only copies bytes between the two, and never parses them.
+    fn usb_attach(&self, busid: &str, qube: &str) -> Result<()> {
+        if !usb::valid_busid(busid) {
+            return Err(format!("bad bus id {busid}"));
+        }
+        if let Some(lent) = self.state().usb.get(busid) {
+            return Err(format!("{busid} is lent to {} already", lent.qube));
+        }
+        if self.definitions()?.get(qube).is_some_and(|q| q.standalone) {
+            return Err(format!("{qube} is a standalone qube: it has no agent to take a device"));
+        }
+        if !self.state().running.contains_key(qube) {
+            self.start(qube)?;
+        }
+        let mut export = self.sys_usb("cells.USBExport")?;
+        export.write_all(format!("{busid}\n").as_bytes()).map_err(|e| e.to_string())?;
+        let (devid, speed) = usb::parse_export(&request::read_line(&mut export).map_err(|e| format!("sys-usb: {e}"))?)?;
+        let undo = |e: String| {
+            let _ = export.shutdown(std::net::Shutdown::Both);
+            e
+        };
+        let mut import = self.agent(qube).and_then(|a| broker::serve(a, "cells.USBImport", "host")).map_err(undo)?;
+        import.write_all(format!("{devid} {speed}\n").as_bytes()).map_err(|e| undo(e.to_string()))?;
+        let answer = request::read_line(&mut import).map_err(|e| undo(e.to_string()))?;
+        if !answer.starts_with("ok ") {
+            let _ = import.shutdown(std::net::Shutdown::Both);
+            return Err(undo(format!("{qube} refused the device: {}", usb::clean(&answer))));
+        }
+        let ends = (export.try_clone().map_err(|e| e.to_string())?, import.try_clone().map_err(|e| e.to_string())?);
+        self.state().usb.insert(busid.into(), Lent { qube: qube.into(), ends });
+        eprintln!("usb: {busid} lent to {qube}");
+        let (daemon, busid) = (self.me.upgrade().ok_or("shutting down")?, busid.to_owned());
+        thread::spawn(move || {
+            let _ = stream::splice(export, import);
+            daemon.state().usb.remove(&busid);
+            eprintln!("usb: {busid} is back in sys-usb");
+        });
+        Ok(())
+    }
+
+    /// Ends the connection: the qube's kernel drops the device, and sys-usb takes it back.
+    fn usb_detach(&self, busid: &str) -> Result<()> {
+        let state = self.state();
+        let lent = state.usb.get(busid).ok_or(format!("{busid} is not lent to any qube"))?;
+        let _ = (lent.ends.0.shutdown(std::net::Shutdown::Both), lent.ends.1.shutdown(std::net::Shutdown::Both));
+        Ok(())
+    }
+
     /// For the launcher: every qube with its template and kind (qube, dvm for a disposable template, standalone).
     fn menu(&self) -> Result<String> {
         let lines: Vec<String> = qube::load(Path::new(QUBES))?
@@ -494,6 +582,9 @@ impl Daemon {
             }
             ["list"] => self.list(),
             ["menu"] => self.menu(),
+            ["usb-list"] => self.usb_list(),
+            ["usb-attach", busid, qube] => self.usb_attach(busid, qube).map(|()| String::new()),
+            ["usb-detach", busid] => self.usb_detach(busid).map(|()| String::new()),
             ["create", name, template, label, ref options @ ..] => self.create(name, template, label, options),
             ["clone", from, to] => self.clone_qube(from, to),
             ["set", name, key, value] => self.set(name, key, value),

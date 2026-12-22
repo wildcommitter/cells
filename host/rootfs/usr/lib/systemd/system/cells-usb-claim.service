@@ -1,0 +1,8 @@
+[Unit]
+Description=cells: hand the USB controllers in /etc/cells/sys-usb.conf to sys-usb
+ConditionPathExists=/etc/cells/sys-usb.conf
+After=systemd-udev-settle.service
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/cells/usb-claim

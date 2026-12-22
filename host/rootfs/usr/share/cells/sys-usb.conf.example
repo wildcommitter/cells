@@ -1,0 +1,4 @@
+# Copy to /etc/cells/sys-usb.conf to start sys-usb. List the USB controllers it should own, by PCI address
+# (lspci -D | grep USB), one a line, or "all". A USB keyboard or mouse on a listed controller stops working on the
+# host: cells has no input proxy yet. Keep your keyboard on a controller you do not list, or use a PS/2 or laptop one.
+# 0000:00:14.0

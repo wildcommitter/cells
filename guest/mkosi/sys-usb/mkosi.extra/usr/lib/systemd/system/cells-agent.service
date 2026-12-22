@@ -1,0 +1,10 @@
+[Unit]
+Description=cells agent: lends USB devices to other qubes, as the host asks
+[Service]
+# Root: binding devices to usbip-host needs it, and nothing else runs here.
+ExecStart=/usr/bin/cells-agent serve
+Restart=always
+StandardOutput=journal+console
+StandardError=journal+console
+[Install]
+WantedBy=multi-user.target

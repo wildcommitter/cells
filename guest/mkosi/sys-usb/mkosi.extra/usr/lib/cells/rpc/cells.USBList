@@ -1,0 +1,13 @@
+#!/bin/sh
+# One line per device: BUSID<TAB>VENDOR:PRODUCT<TAB>DESCRIPTION<TAB>STATE. Hubs are left out.
+# The host trusts none of it: it keeps only safe characters and checks every field.
+[ "$CELLS_SOURCE" = host ] || exit 1
+for d in /sys/bus/usb/devices/*; do
+  b=${d##*/}
+  case $b in *:*|usb*) continue ;; esac
+  [ "$(cat "$d/bDeviceClass" 2>/dev/null)" = 09 ] && continue
+  v=$(cat "$d/idVendor" 2>/dev/null); p=$(cat "$d/idProduct" 2>/dev/null)
+  desc="$(cat "$d/manufacturer" 2>/dev/null) $(cat "$d/product" 2>/dev/null)"
+  state=free; [ "$(cat "$d/usbip_status" 2>/dev/null)" = 2 ] && state=lent
+  printf '%s\t%s:%s\t%s\t%s\n' "$b" "$v" "$p" "$desc" "$state"
+done

@@ -5,8 +5,8 @@ set -euo pipefail
 here=$(dirname "$(realpath "$0")"); out=$(realpath -m "$2"); mkdir -p "$out" "$out/cache"
 cd "$here/mkosi/$1"
 extra=()
-# Network qubes run nothing but the network.
-if [[ $1 != sys-* ]]; then
+# Network qubes run nothing but the network; sys-usb runs the agent, to lend devices.
+if [[ $1 != sys-net && $1 != sys-firewall ]]; then
   # Programs we build ourselves, for the template's distribution: glibc must match.
   distro=fedora; grep -qx 'Distribution=debian' mkosi.conf && distro=debian
   file=Containerfile; [ $distro = fedora ] || file=Containerfile.$distro

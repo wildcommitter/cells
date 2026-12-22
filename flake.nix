@@ -21,6 +21,14 @@
         cargoLock.lockFile = ./wlproxy/Cargo.lock;
         meta.mainProgram = "cells-wlctx";
       };
+      cells-tray = pkgs.rustPlatform.buildRustPackage {
+        pname = "cells-tray";
+        version = "0.1.0";
+        src = ./.;
+        cargoRoot = "tray";
+        buildAndTestSubdir = "tray";
+        cargoLock.lockFile = ./tray/Cargo.lock;
+      };
       cells = pkgs.rustPlatform.buildRustPackage {
         pname = "cells";
         version = "0.1.0";
@@ -41,12 +49,20 @@
     in
     {
       packages.${system} = {
-        inherit wlproxy crosvm cells;
-        guest-kernel = import ./guest/kernel { inherit pkgs; };
+        inherit wlproxy crosvm cells cells-tray;
+        guest-kernel = import ./guest/kernel {
+          inherit pkgs;
+          fragments = [ ./guest/kernel/config.usbclient ];
+        };
         guest-kernel-nested = import ./guest/kernel {
           inherit pkgs;
           name = "nested";
-          fragments = [ ./guest/kernel/config.nested ];
+          fragments = [ ./guest/kernel/config.nested ./guest/kernel/config.usbclient ];
+        };
+        guest-kernel-usb = import ./guest/kernel {
+          inherit pkgs;
+          name = "usb";
+          fragments = [ ./guest/kernel/config.usb ];
         };
         guest-kernel-firewall = import ./guest/kernel {
           inherit pkgs;
@@ -65,7 +81,7 @@
 
       apps.${system} = {
         build-templates = app "build-templates" ''
-          for t in fedora-minimal fedora-work fedora-dvm debian-minimal sys-net sys-firewall; do guest/build.sh "$t" "out/tpl-$t"; done
+          for t in fedora-minimal fedora-work fedora-dvm debian-minimal sys-net sys-firewall sys-usb; do guest/build.sh "$t" "out/tpl-$t"; done
         '';
         build-host = app "build-host" ''SKIP_TEMPLATES=''${SKIP_TEMPLATES:-} host/build.sh out "''${1:-localhost/cells-host:dev}"'';
         build-iso = app "build-iso" ''

@@ -29,6 +29,9 @@ const USAGE: &str = "usage: cellctl COMMAND
   set NAME default_dispvm T  disposables opened from NAME start from T ('' for the default)
   set NAME private_gb N     grow a qube's private volume (/home) at its next start; it never shrinks
   clone FROM TO            a copy of a stopped qube, home included
+  usb list                 sys-usb's devices: BUSID, VENDOR:PRODUCT, what it says it is, and the qube it is lent to
+  usb attach BUSID QUBE    lend a device to a qube (started if needed); it leaves sys-usb over USB/IP
+  usb detach BUSID         give it back to sys-usb
   launch QUBE TEMPLATE APP  run a program from the template's menu in QUBE (or @dispvm:NAME); the launcher uses it
   set NAME KEY VALUE       label, network, memory, vcpus, nested, autostart, template
   set-label NAME LABEL     the same as set NAME label LABEL
@@ -64,6 +67,9 @@ fn main() {
             Ok(())
         }),
         ["run", name, ref command @ ..] if !command.is_empty() => shell(name, &command.join(" ")),
+        ["usb", "list"] => print_request(&["usb-list"]),
+        ["usb", "attach", busid, qube] => print_request(&["usb-attach", busid, qube]),
+        ["usb", "detach", busid] => print_request(&["usb-detach", busid]),
         ["launch", target, template, id] => launch(target, template, id),
         ["copy"] => copy(),
         ["paste"] => paste(),

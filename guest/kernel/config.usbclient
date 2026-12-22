@@ -1,0 +1,10 @@
+# App qubes: a virtual USB host controller (USB/IP) for devices lent by sys-usb, and the drivers for them.
+CONFIG_USB_SUPPORT=y
+CONFIG_USB=y
+CONFIG_USBIP_CORE=y
+CONFIG_USBIP_VHCI_HCD=y
+CONFIG_USBIP_VHCI_HC_PORTS=8
+CONFIG_USBIP_VHCI_NR_HCS=1
+CONFIG_SCSI=y
+CONFIG_BLK_DEV_SD=y
+CONFIG_USB_STORAGE=y

@@ -98,6 +98,24 @@ noctalia msg panel-toggle launcher > /dev/null 2>&1
 niri msg action close-window --id "$(niri msg --json windows | jq -r 'first(.[] | select(.app_id == "cells.personal.foot") | .id)')" > /dev/null 2>&1
 timeout 60 cellctl stop personal > /dev/null 2>&1
 
+# sys-usb: the test VM's USB controller belongs to it; the stick is lent to work over USB/IP and comes back.
+usb() { cellctl usb list 2>&1 | awk -F'\t' '/HARDDRIVE/ {print $'"$1"'}'; }
+for _ in $(seq 90); do [ -n "$(usb 1)" ] && break; sleep 1; done
+is "sys-usb lists the stick, lent to nobody" "$(usb 3) $(usb 4)" "*USB HARDDRIVE -"
+is "the host itself never holds it" "$(cat /sys/bus/usb/devices/*/product 2>/dev/null | grep -c HARDDRIVE)" "0"
+bus=$(usb 1)
+is "it is lent to work" "$(cellctl usb attach "$bus" work 2>&1)$(usb 4)" "work"
+for _ in $(seq 30); do [ "$(run work 'ls /sys/block | grep -c ^sd')" = 1 ] && break; sleep 1; done
+is "work sees a USB disk" "$(run work 'cat /sys/bus/usb/devices/*/product 2>/dev/null; ls /sys/block | grep -c ^sd')" "*HARDDRIVE*1"
+cellctl usb detach "$bus" > /dev/null 2>&1
+for _ in $(seq 30); do [ "$(usb 4)" = - ] && break; sleep 1; done
+is "detached, it is back in sys-usb and gone from work" "$(usb 4) $(run work 'ls /sys/block | grep -c ^sd')" "- 0"
+is "and it can be lent again" "$(cellctl usb attach "$bus" personal 2>&1)$(usb 4)" "personal"
+cellctl usb detach "$bus" > /dev/null 2>&1
+is "the devices icon runs" "$(pgrep -cx cells-tray)" "1"
+busctl --user get-property org.kde.StatusNotifierWatcher /StatusNotifierWatcher org.kde.StatusNotifierWatcher RegisteredStatusNotifierItems > /tmp/out/tray-items 2>&1
+niri msg action screenshot-screen --path /tmp/out/bar.png > /dev/null 2>&1; sleep 1
+
 # A standalone qube: QEMU boots an installer ISO into the qube's own disk; its screen is a filtered window.
 is "create a standalone qube" "$(cellctl create full --standalone --iso alpine-virt-3.25.1-x86_64.iso orange 2>&1)" "created full with id *"
 is "it starts without an agent" "$(timeout 60 cellctl start full 2>&1)" ""

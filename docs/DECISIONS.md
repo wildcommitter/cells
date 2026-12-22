@@ -275,3 +275,21 @@ built (guest/mkosi/app/mkosi.finalize) and shipped in /usr/share/cells/apps; not
 template (`[dispvm] Firefox`, or `[dispvm NAME]` when there are several) and per standalone qube, and hides the host's
 own programs except Noctalia's settings. An entry runs `cellctl launch QUBE TEMPLATE APP`: cellctl takes the command
 from the manifest, so no command line from a template is ever written into a host file. swaylock stays the locker.
+
+## sys-usb and the devices icon
+As in Qubes: sys-usb owns USB controllers, and lends their devices to qubes over USB/IP. The host lists only what
+`/etc/cells/sys-usb.conf` names (PCI addresses, or `all`); without that file sys-usb does not start. Qubes takes every
+controller and runs an input proxy for USB keyboards and mice; cells has no input proxy yet, so a keyboard on a listed
+controller would stop working on the host. `usb-claim` (root, before sys-usb) unbinds the listed controllers and gives
+them to vfio-pci, refusing one whose IOMMU group holds anything else. Cloud Hypervisor runs sys-usb, as sys-net,
+with a hybrid vsock (a Unix socket on the host) for cellsd to reach its agent. sys-usb's kernel has host controllers
+and usbip-host and no class drivers: a device is never used there, only lent.
+Lending uses the kernel's own USB/IP, as Qubes does, with no daemon on either side: sys-usb binds the device to
+usbip-host and writes its end of the connection into `usbip_sockfd`; the target qube writes its end into
+`vhci_hcd.0/attach`. cellsd splices the two vsock streams and never parses what passes. Detaching ends the
+connection; both kernels let go, and sys-usb gives the device back to the usb driver.
+Everything sys-usb says (bus ids, ids, names) is checked and cut to safe characters in cellsd (src/usb.rs) before
+cellctl or the tray sees it. The tray (cells-tray, ksni) is the devices icon in Noctalia's bar: a submenu per device,
+"Attach to" each qube, a check against the one that has it, and Detach.
+Gap: Fedora builds the xHCI driver into the kernel, so the host binds a controller at boot until usb-claim moves
+it: devices plugged in at boot are seen by the host for a few seconds. Qubes hides controllers in the initramfs.

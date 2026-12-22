@@ -18,3 +18,9 @@ QEMU cannot test these. Check them on the machine before trusting it.
 - [ ] Wi-Fi in sys-net: needs iwlwifi and its firmware in the sys-net kernel and template, which are not there yet.
 - [ ] Suspend and resume, lid close, battery.
 - [ ] USB: sys-usb is phase 2 of the design and not built.
+
+## sys-usb
+- [ ] `lspci -D | grep USB`, and `ls /sys/bus/pci/devices/ADDR/iommu_group/devices` for each: pick a controller in a
+      group of its own that has no keyboard or mouse on it. Put its address in `/etc/cells/sys-usb.conf`, reboot.
+- [ ] `cellctl usb list` shows a stick plugged into it; the tray icon lists it; attach it to a qube, read a file, detach.
+- [ ] The keyboard still works on the host.

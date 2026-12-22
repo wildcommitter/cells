@@ -1,0 +1,12 @@
+# sys-usb only: the USB host controllers it is given, and usbip-host to lend devices to other qubes.
+# No class drivers: a device is never used inside sys-usb, only exported, so a malicious one meets only the core.
+CONFIG_USB_SUPPORT=y
+CONFIG_USB=y
+CONFIG_USB_PCI=y
+CONFIG_USB_XHCI_HCD=y
+CONFIG_USB_XHCI_PCI=y
+CONFIG_USB_EHCI_HCD=y
+CONFIG_USB_EHCI_PCI=y
+CONFIG_PCIEPORTBUS=y
+CONFIG_USBIP_CORE=y
+CONFIG_USBIP_HOST=y

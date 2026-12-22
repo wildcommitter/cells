@@ -1,0 +1,14 @@
+#!/usr/bin/bash
+set -euo pipefail
+# sys-usb gets the USB controllers usb-claim set aside, and a vsock for cellsd to reach its agent (hybrid vsock:
+# a Unix socket on the host). Cloud Hypervisor, as for sys-net: crosvm does not deliver MSI from VFIO devices.
+controllers=()
+for dev in /sys/bus/pci/drivers/vfio-pci/0000:*; do
+  [ -e "$dev/class" ] && [[ $(< "$dev/class") == 0x0c03* ]] && controllers+=("path=$(realpath "$dev")")
+done
+[ ${#controllers[@]} -gt 0 ] || { echo "sys-usb: no USB controller set aside" >&2; exit 1; }
+rm -f /var/lib/cells/run/sys/sys-usb.vsock
+exec /usr/bin/cloud-hypervisor --cpus boot=1 --memory size=384M --seccomp true \
+  --device "${controllers[@]}" --vsock cid=1002,socket=/var/lib/cells/run/sys/sys-usb.vsock \
+  --disk path=/var/lib/cells/run/sys/sys-usb.img,image_type=raw --serial tty --console off \
+  --kernel /usr/lib/cells/kernels/usb --cmdline "console=ttyS0 root=/dev/vda1 rw panic=-1"

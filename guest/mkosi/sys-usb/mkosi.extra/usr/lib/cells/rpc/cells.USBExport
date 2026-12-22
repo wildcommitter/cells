@@ -1,0 +1,23 @@
+#!/bin/sh
+# Lends one device: binds it to usbip-host and hands this connection (stdin) to the kernel. The host splices it
+# to cells.USBImport in the target qube. Stays until the device comes back, then gives it back to the usb driver.
+[ "$CELLS_SOURCE" = host ] || exit 1
+IFS= read -r busid
+case $busid in [0-9]*-[0-9]*) ;; *) echo "error bad busid"; exit 1 ;; esac
+d=/sys/bus/usb/devices/$busid
+case $busid in *[!0-9.-]*) echo "error bad busid"; exit 1 ;; esac
+[ -e "$d/idVendor" ] || { echo "error no such device"; exit 1; }
+speed=$(cat "$d/speed")
+case $speed in 1.5) s=1 ;; 12) s=2 ;; 480) s=3 ;; 5000) s=5 ;; *) s=6 ;; esac
+devid=$(( $(cat "$d/busnum") << 16 | $(cat "$d/devnum") ))
+echo "add $busid" > /sys/bus/usb/drivers/usbip-host/match_busid
+[ -e "$d/driver" ] && echo "$busid" > "$d/driver/unbind"
+echo "$busid" > /sys/bus/usb/drivers/usbip-host/bind || { echo "error cannot bind"; exit 1; }
+echo "ok $devid $s"
+# From here the kernel owns the connection: 0 is this shell's stdin.
+echo 0 > "$d/usbip_sockfd" || exit 1
+while [ "$(cat "$d/usbip_status" 2>/dev/null)" = 2 ]; do sleep 1; done
+echo "del $busid" > /sys/bus/usb/drivers/usbip-host/match_busid
+echo "$busid" > /sys/bus/usb/drivers/usbip-host/unbind 2>/dev/null
+echo "$busid" > /sys/bus/usb/drivers_probe 2>/dev/null
+exit 0

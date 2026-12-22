@@ -6,6 +6,8 @@
 include optional=true "/run/cells/niri.kdl"
 spawn-at-startup "cellctl" "session"
 spawn-at-startup "noctalia"
+// The devices icon in the bar: lend sys-usb's USB devices to qubes.
+spawn-at-startup "cells-tray"
 
 // Noctalia's own windows (settings) float; its bar, panels and notifications are layer surfaces.
 window-rule {

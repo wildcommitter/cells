@@ -8,3 +8,4 @@ pub mod launch;
 pub mod qube;
 pub mod request;
 pub mod stream;
+pub mod usb;
