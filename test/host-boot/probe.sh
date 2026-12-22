@@ -6,7 +6,9 @@ run() { timeout 45 cellctl run "$@" 2>&1; }
 state() { cellctl list | awk -v n="$1" '$1 == n {print $2}'; }
 app() { niri msg --json windows | jq -r --arg q "$1" '.[] | select(.app_id | startswith("cells.\($q).")) | "\(.title)|\(.app_id)"'; }
 bar() { niri msg --json layers | jq -r '.[].namespace' | grep -c swaynag; }
-is "first boot unpacked the templates" "$(ls /var/lib/cells/templates | tr '\n' ' ')" "debian-minimal.raw fedora-dvm.raw fedora-minimal.raw fedora-work.raw sys-firewall.raw sys-net.raw "
+# On first boot cellsd starts once the templates are unpacked; the session joins it by itself.
+for _ in $(seq 180); do cellctl list > /dev/null 2>&1 && break; sleep 1; done; sleep 3
+is "first boot unpacked the templates" "$(ls /var/lib/cells/templates | tr '\n' ' ')" "debian-minimal.raw fedora-dvm.raw fedora-minimal.raw fedora-work.raw sys-firewall.raw sys-net.raw sys-usb.raw "
 is "and defined the standard qubes, keeping the test's own work" "$(ls /etc/cells/qubes.d | grep -c default-dvm) $(grep -c fedora-work /etc/cells/qubes.d/work.toml)" "1 1"
 is "programs cannot make user namespaces" "$(unshare -U true 2>&1 && echo yes || echo no)" "*no"
 for _ in $(seq 100); do cellctl list > /dev/null 2>&1 && break; sleep 0.1; done
@@ -113,6 +115,7 @@ is "detached, it is back in sys-usb and gone from work" "$(usb 4) $(run work 'ls
 is "and it can be lent again" "$(cellctl usb attach "$bus" personal 2>&1)$(usb 4)" "personal"
 cellctl usb detach "$bus" > /dev/null 2>&1
 is "the devices icon runs" "$(pgrep -cx cells-tray)" "1"
+is "and no host applet from secureblue's autostart" "$(pgrep -c 'nm-applet|blueman|geoclue|bazaar|lxqt-policykit' 2>/dev/null)" "0"
 busctl --user get-property org.kde.StatusNotifierWatcher /StatusNotifierWatcher org.kde.StatusNotifierWatcher RegisteredStatusNotifierItems > /tmp/out/tray-items 2>&1
 niri msg action screenshot-screen --path /tmp/out/bar.png > /dev/null 2>&1; sleep 1
 

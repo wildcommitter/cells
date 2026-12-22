@@ -57,6 +57,11 @@ RUN set -eux; \
     mv /tmp/policy.json /usr/share/containers/policy.json; \
     # An invalid policy rejects everything, silently. Loading it is the first thing a copy does.
     if skopeo --policy /usr/share/containers/policy.json copy docker://localhost/none dir:/tmp/none 2>&1 | grep -i 'invalid policy'; then exit 1; fi; \
+    # The niri session runs XDG autostart entries; secureblue's image brings nm-applet, blueman, a location agent,
+    # an app store and guest-tool helpers. None belongs on a host with no network. Noctalia is the polkit agent.
+    for f in /etc/xdg/autostart/*.desktop; do \
+      case ${f##*/} in at-spi-dbus-bus.desktop|xdg-user-dirs.desktop) ;; *) sed -i '/^\[Desktop Entry\]/a Hidden=true' "$f" ;; esac; \
+    done; \
     systemctl mask NetworkManager.service NetworkManager-dispatcher.service NetworkManager-wait-online.service; \
     dnf clean all; \
     rm -rf /tmp/build /tmp/selinux /var/log/dnf5.log* /var/lib/dnf /var/cache/libdnf5

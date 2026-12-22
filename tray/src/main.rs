@@ -138,7 +138,8 @@ impl ksni::Tray for Devices {
 }
 
 fn main() {
-    let handle = match Devices::default().spawn() {
+    // Noctalia, which shows tray icons, starts at the same moment: wait for it instead of giving up.
+    let handle = match Devices::default().assume_sni_available(true).spawn() {
         Ok(h) => h,
         Err(e) => {
             eprintln!("cells-tray: no tray to show in: {e}");

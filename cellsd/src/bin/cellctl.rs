@@ -73,7 +73,7 @@ fn main() {
         ["launch", target, template, id] => launch(target, template, id),
         ["copy"] => copy(),
         ["paste"] => paste(),
-        ["session"] => session(),
+        ["session"] => keep_session(),
         _ => {
             eprintln!("{USAGE}");
             exit(2);
@@ -300,11 +300,31 @@ fn paste() -> io::Result<()> {
 }
 
 /// Makes window sockets and shows questions. It runs in the session because only it can reach the compositor.
-fn session() -> io::Result<()> {
-    let (mut reader, mut socket) = request(&["session"])?;
-    let runtime = runtime()?;
+/// The desktop can be up before cellsd is (on first boot, the templates are still being unpacked), and cellsd can
+/// restart: keep trying, and serve each new connection. The launcher entries are kept up to date throughout.
+fn keep_session() -> io::Result<()> {
     thread::spawn(menu_loop);
-    let mut windows: HashMap<String, Child> = HashMap::new();
+    let mut said = false;
+    loop {
+        let mut windows = HashMap::new();
+        match session(&mut windows) {
+            Ok(()) => eprintln!("cellctl: cellsd ended the session; waiting for it"),
+            Err(e) if !said => eprintln!("cellctl: session: {e}; trying again until cellsd is up"),
+            Err(_) => {}
+        }
+        said = true;
+        // The window channels of the old session lead nowhere now.
+        for (_, mut child) in windows.drain() {
+            let _ = (child.kill(), child.wait());
+        }
+        thread::sleep(Duration::from_secs(2));
+    }
+}
+
+fn session(windows: &mut HashMap<String, Child>) -> io::Result<()> {
+    let (mut reader, mut socket) = request(&["session"])?;
+    eprintln!("cellctl: session open");
+    let runtime = runtime()?;
     while let Some(words) = control::receive(&mut reader)? {
         let words: Vec<&str> = words.iter().map(String::as_str).collect();
         let sockets = |name: &str| (format!("{runtime}/cells-{name}"), format!("/run/cells/windows/{name}"));

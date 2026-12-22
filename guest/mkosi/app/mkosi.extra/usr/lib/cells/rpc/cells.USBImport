@@ -2,14 +2,21 @@
 # Takes a device lent by sys-usb: the host has spliced this connection (stdin) to cells.USBExport there.
 # Attaches it to a free port of the virtual host controller, and stays until the device is gone.
 [ "$CELLS_SOURCE" = host ] || exit 1
-IFS= read -r devid speed
+read -r devid speed
 case "$devid$speed" in ''|*[!0-9]*) echo "error bad request"; exit 1 ;; esac
 v=/sys/devices/platform/vhci_hcd.0
 hub=hs; [ "$speed" -ge 5 ] && hub=ss
-# A free port (state 004) on the right hub: USB 3 devices need a SuperSpeed port.
-port=$(awk -v h="$hub" '$1 == h && $3 == "004" { print $2 + 0; exit }' "$v/status")
+# A free port (state 004) on the right hub: USB 3 devices need a SuperSpeed port. Plain sh: not every template has awk.
+state() { while read -r h p s rest; do [ "$h" = "$1" ] || [ "$1" = any ] && [ "$p" = "$2" ] && { echo "$s"; return; }; done < "$v/status"; }
+port=
+while read -r h p s rest; do
+  [ "$h" = "$hub" ] && [ "$s" = 004 ] && { port=$p; break; }
+done < "$v/status"
 [ -n "$port" ] || { echo "error no free port"; exit 1; }
 echo "ok $port"
-echo "$port 0 $devid $speed" > "$v/attach" || exit 1
-while awk -v p="$port" '$2 + 0 == p && $3 != "004" { f = 1 } END { exit !f }' "$v/status"; do sleep 1; done
+# The status file shows ports as 0008; attach wants 8.
+n=$(expr "$port" + 0)
+echo "$n 0 $devid $speed" > "$v/attach" || exit 1
+sleep 1
+while [ "$(state "$hub" "$port")" != 004 ]; do sleep 1; done
 exit 0
