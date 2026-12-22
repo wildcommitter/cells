@@ -1,4 +1,5 @@
 //! Shared by cellsd (host daemon), cellctl (command line) and cells-agent (guest).
+pub mod apps;
 pub mod broker;
 pub mod control;
 pub mod files;

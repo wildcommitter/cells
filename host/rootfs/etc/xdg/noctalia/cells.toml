@@ -1,0 +1,46 @@
+# cells: system defaults for the Noctalia shell (bar, launcher, control center, notifications, OSD).
+# Users may override any of it in ~/.config/noctalia/. The host has no network: everything that would
+# reach out is off, so nothing even tries.
+
+[shell]
+offline_mode = true
+telemetry_enabled = false
+external_ip_enabled = false
+polkit_agent = true
+
+[shell.launcher]
+layout = "full"
+default_view = "recent"
+track_usage = true
+fetch_exchange_rates = false
+
+[weather]
+enabled = false
+
+[location]
+auto_locate = false
+address = ""
+
+[calendar]
+enabled = false
+
+# Templates write colours into other programs' configs, the compositor's included: not on this host.
+[theme.templates]
+enable_builtin_templates = false
+builtin_ids = []
+enable_community_templates = false
+community_ids = []
+
+[bar]
+order = ["main"]
+
+[bar.main]
+position = "top"
+thickness = 34
+margin_edge = 8
+radius = 12
+reserve_space = true
+# No network, bluetooth, weather or wallpaper widgets: the host has none of them.
+start = ["launcher", "workspaces", "active_window"]
+center = ["clock"]
+end = ["tray", "notifications", "volume", "brightness", "battery", "power_profile", "control-center", "session"]

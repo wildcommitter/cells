@@ -12,6 +12,7 @@ use std::{
 };
 
 use cells::{
+    apps,
     control::{self, SOCKET},
     qube::valid_name,
 };
@@ -28,6 +29,7 @@ const USAGE: &str = "usage: cellctl COMMAND
   set NAME default_dispvm T  disposables opened from NAME start from T ('' for the default)
   set NAME private_gb N     grow a qube's private volume (/home) at its next start; it never shrinks
   clone FROM TO            a copy of a stopped qube, home included
+  launch QUBE TEMPLATE APP  run a program from the template's menu in QUBE (or @dispvm:NAME); the launcher uses it
   set NAME KEY VALUE       label, network, memory, vcpus, nested, autostart, template
   set-label NAME LABEL     the same as set NAME label LABEL
   set-netvm NAME on|off    the same as set NAME network on|off
@@ -62,6 +64,7 @@ fn main() {
             Ok(())
         }),
         ["run", name, ref command @ ..] if !command.is_empty() => shell(name, &command.join(" ")),
+        ["launch", target, template, id] => launch(target, template, id),
         ["copy"] => copy(),
         ["paste"] => paste(),
         ["session"] => session(),
@@ -112,6 +115,132 @@ fn shell(name: &str, command: &str) -> io::Result<()> {
         let safe: Vec<u8> = buffer[..n].iter().map(|&b| if (b' '..=b'~').contains(&b) || b == b'\n' || b == b'\t' { b } else { b'_' }).collect();
         out.write_all(&safe)?;
         out.flush()?;
+    }
+}
+
+/// Runs a program listed in a template's menu. The command comes from the manifest in the image,
+/// never from the caller, so a launcher entry names only the qube, the template and the program.
+fn launch(target: &str, template: &str, id: &str) -> io::Result<()> {
+    let qube = target.strip_prefix("@dispvm:").unwrap_or(target);
+    if !valid_name(qube) {
+        return Err(io::Error::other(format!("bad qube name {target}")));
+    }
+    let list = apps::load(template).map_err(io::Error::other)?;
+    let app = list.iter().find(|a| a.id == id).ok_or_else(|| io::Error::other(format!("{template} has no program {id}")))?;
+    shell(target, &app.exec)
+}
+
+/// Where the launcher's entries go: the user's own applications directory, which the XDG spec lets
+/// override system entries of the same name.
+fn applications() -> io::Result<std::path::PathBuf> {
+    let data = env::var("XDG_DATA_HOME").ok().filter(|d| !d.is_empty()).map(std::path::PathBuf::from);
+    let data = match data {
+        Some(d) => d,
+        None => Path::new(&env::var("HOME").map_err(io::Error::other)?).join(".local/share"),
+    };
+    Ok(data.join("applications"))
+}
+
+const MARK: &str = "X-Cells-Generated=true";
+/// Host programs that stay in the launcher: the shell's own settings. Everything else on the host is hidden.
+const HOST_KEEP: &[&str] = &["dev.noctalia.Noctalia.desktop"];
+
+fn desktop_value(s: &str) -> String {
+    s.replace('\\', "\\\\")
+}
+
+/// The launcher's entries for MENU (cellsd's `menu` answer): every program of every qube's template, a
+/// disposable entry per program of each disposable template, and a start entry per standalone qube.
+fn menu_entries(menu: &str, host_apps: &[String]) -> std::collections::BTreeMap<String, String> {
+    let mut files = std::collections::BTreeMap::new();
+    let rows: Vec<Vec<&str>> = menu.lines().map(|l| l.split('\t').collect()).filter(|r: &Vec<&str>| r.len() == 3).collect();
+    let dvms = rows.iter().filter(|r| r[2] == "dvm").count();
+    let entry = |name: String, exec: String, icon: String, qube: &str| {
+        format!("[Desktop Entry]\nType=Application\nName={}\nExec={exec}\nIcon={icon}\nX-Cells-Qube={qube}\n{MARK}\n", desktop_value(&name))
+    };
+    for row in &rows {
+        let (name, template, kind) = (row[0], row[1], row[2]);
+        if !valid_name(name) {
+            continue;
+        }
+        if kind == "standalone" {
+            files.insert(format!("cells-{name}-start.desktop"), entry(format!("[{name}] Start"), format!("cellctl start {name}"), "computer".into(), name));
+            continue;
+        }
+        let Ok(list) = apps::load(template) else { continue };
+        let icons = apps::dir(template).map(|d| d.join("icons")).unwrap_or_default();
+        for app in list {
+            let icon = app.icon.as_ref().map(|i| icons.join(i).display().to_string()).unwrap_or_else(|| "application-x-executable".into());
+            let id = &app.id;
+            files.insert(
+                format!("cells-{name}-{id}"),
+                entry(format!("[{name}] {}", app.name), format!("cellctl launch {name} {template} {id}"), icon.clone(), name),
+            );
+            if kind == "dvm" {
+                let label = if dvms > 1 { format!("[dispvm {name}] {}", app.name) } else { format!("[dispvm] {}", app.name) };
+                files.insert(format!("cells-dispvm-{name}-{id}"), entry(label, format!("cellctl launch @dispvm:{name} {template} {id}"), icon, "@dispvm"));
+            }
+        }
+    }
+    for id in host_apps.iter().filter(|id| !HOST_KEEP.contains(&id.as_str())) {
+        files.insert(id.clone(), format!("[Desktop Entry]\nType=Application\nName=hidden\nNoDisplay=true\n{MARK}\n"));
+    }
+    files
+}
+
+fn host_apps() -> Vec<String> {
+    let mut ids = Vec::new();
+    for dir in ["/usr/share/applications", "/usr/local/share/applications"] {
+        for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let id = entry.file_name().to_string_lossy().into_owned();
+            if id.ends_with(".desktop") && !id.starts_with("cells-") {
+                ids.push(id);
+            }
+        }
+    }
+    ids
+}
+
+/// Writes the launcher's entries and removes the ones it wrote before that are gone. Only files carrying
+/// the mark are ever removed: anything the user put there stays.
+fn sync_menu(menu: &str) -> io::Result<()> {
+    let dir = applications()?;
+    std::fs::create_dir_all(&dir)?;
+    let files = menu_entries(menu, &host_apps());
+    for (name, text) in &files {
+        let path = dir.join(name);
+        if std::fs::read_to_string(&path).ok().as_deref() != Some(text.as_str()) {
+            let tmp = dir.join(format!(".{name}.tmp"));
+            std::fs::write(&tmp, text)?;
+            std::fs::rename(&tmp, &path)?;
+        }
+    }
+    for entry in std::fs::read_dir(&dir)?.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if !files.contains_key(&name) && std::fs::read_to_string(entry.path()).is_ok_and(|t| t.lines().any(|l| l == MARK)) {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+    Ok(())
+}
+
+/// Keeps the launcher in step with the qubes: asks cellsd every few seconds, and rewrites on a change.
+fn menu_loop() {
+    let mut last = None;
+    loop {
+        let menu = request(&["menu"]).and_then(|(mut r, _)| {
+            let mut text = String::new();
+            r.read_to_string(&mut text).map(|_| text)
+        });
+        match menu {
+            Ok(text) if last.as_ref() != Some(&text) => match sync_menu(&text) {
+                Ok(()) => last = Some(text),
+                Err(e) => eprintln!("cellctl: launcher entries: {e}"),
+            },
+            Ok(_) => {}
+            Err(e) => eprintln!("cellctl: menu: {e}"),
+        }
+        thread::sleep(Duration::from_secs(5));
     }
 }
 
@@ -168,6 +297,7 @@ fn paste() -> io::Result<()> {
 fn session() -> io::Result<()> {
     let (mut reader, mut socket) = request(&["session"])?;
     let runtime = runtime()?;
+    thread::spawn(menu_loop);
     let mut windows: HashMap<String, Child> = HashMap::new();
     while let Some(words) = control::receive(&mut reader)? {
         let words: Vec<&str> = words.iter().map(String::as_str).collect();
@@ -222,4 +352,19 @@ fn ask(service: &str, source: &str, target: &str) -> io::Result<bool> {
     let _ = (bar.kill(), bar.wait());
     thread::sleep(Duration::from_millis(100)); // the button's command runs on its own
     Ok(std::fs::remove_file(&yes).is_ok())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn menu_entries_hide_host_programs_and_name_qubes() {
+        let files = menu_entries("work\tfedora-work\tqube\nfull\t\tstandalone\nbad name\tx\tqube", &["foot.desktop".into(), "dev.noctalia.Noctalia.desktop".into()]);
+        assert!(files["cells-full-start.desktop"].contains("Name=[full] Start\nExec=cellctl start full\n"));
+        assert!(files["foot.desktop"].contains("NoDisplay=true"));
+        assert!(!files.contains_key("dev.noctalia.Noctalia.desktop"));
+        assert!(files.values().all(|t| t.lines().any(|l| l == MARK)));
+        assert!(!files.keys().any(|k| k.contains("bad")));
+    }
 }

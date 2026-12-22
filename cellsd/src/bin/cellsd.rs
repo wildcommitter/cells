@@ -317,6 +317,18 @@ impl Daemon {
         Ok(lines.join("\n"))
     }
 
+    /// For the launcher: every qube with its template and kind (qube, dvm for a disposable template, standalone).
+    fn menu(&self) -> Result<String> {
+        let lines: Vec<String> = qube::load(Path::new(QUBES))?
+            .into_iter()
+            .map(|(name, q)| {
+                let kind = if q.standalone { "standalone" } else if q.disposable_template { "dvm" } else { "qube" };
+                format!("{name}\t{}\t{kind}", q.template)
+            })
+            .collect();
+        Ok(lines.join("\n"))
+    }
+
     fn definitions(&self) -> Result<std::collections::BTreeMap<String, Qube>> {
         qube::load(Path::new(QUBES))
     }
@@ -481,6 +493,7 @@ impl Daemon {
                 return Ok(());
             }
             ["list"] => self.list(),
+            ["menu"] => self.menu(),
             ["create", name, template, label, ref options @ ..] => self.create(name, template, label, options),
             ["clone", from, to] => self.clone_qube(from, to),
             ["set", name, key, value] => self.set(name, key, value),

@@ -1,0 +1,76 @@
+#!/usr/bin/env python3
+# Runs after the template's packages are installed: lists its programs for the host's launcher.
+# Writes $OUTPUTDIR/$IMAGE_ID.apps/apps.toml and icons/. The host reads only this, never a running qube,
+# and still checks every field (cellsd/src/apps.rs): this file is made at build time from a template we build.
+import os, re, shutil, json
+
+root = os.environ["BUILDROOT"]
+out = os.path.join(os.environ["OUTPUTDIR"], os.environ["IMAGE_ID"] + ".apps")
+shutil.rmtree(out, ignore_errors=True)
+os.makedirs(os.path.join(out, "icons"))
+
+FIELD_CODES = re.compile(r"(?<!%)%[fFuUdDnNickvm]")
+ID = re.compile(r"^[A-Za-z0-9._-]{1,120}\.desktop$")
+ICON_NAME = re.compile(r"^[A-Za-z0-9._-]{1,120}$")
+MAX_ICON = 512 * 1024
+# Helpers that are not programs to start from a menu.
+SKIP = {"footclient.desktop", "foot-server.desktop"}
+
+
+def entry(path):
+    """The [Desktop Entry] group of a desktop file, untranslated keys only."""
+    fields, group = {}, None
+    with open(path, encoding="utf-8", errors="replace") as f:
+        for line in f:
+            line = line.strip()
+            if line.startswith("["):
+                group = line
+            elif group == "[Desktop Entry]" and "=" in line:
+                k, v = line.split("=", 1)
+                fields.setdefault(k.strip(), v.strip())
+    return fields
+
+
+def find_icon(name):
+    """An icon file for NAME: scalable SVG first, then the largest PNG, from hicolor or pixmaps."""
+    if os.path.isabs(name):
+        return os.path.join(root, name.lstrip("/")) if name.endswith((".png", ".svg")) else None
+    if not ICON_NAME.match(name):
+        return None
+    hicolor = os.path.join(root, "usr/share/icons/hicolor")
+    found = [os.path.join(hicolor, "scalable/apps", name + ".svg")]
+    sizes = sorted((d for d in os.listdir(hicolor) if re.fullmatch(r"\d+x\d+", d)), key=lambda d: -int(d.split("x")[0])) if os.path.isdir(hicolor) else []
+    found += [os.path.join(hicolor, d, "apps", name + ".png") for d in sizes]
+    found += [os.path.join(root, "usr/share/pixmaps", name + ext) for ext in (".svg", ".png")]
+    return next((p for p in found if os.path.isfile(p) and os.path.getsize(p) <= MAX_ICON), None)
+
+
+has_foot = os.path.exists(os.path.join(root, "usr/bin/foot"))
+apps = []
+appdir = os.path.join(root, "usr/share/applications")
+for file in sorted(os.listdir(appdir)) if os.path.isdir(appdir) else []:
+    if not ID.match(file) or file in SKIP:
+        continue
+    e = entry(os.path.join(appdir, file))
+    if e.get("Type") != "Application" or e.get("NoDisplay") == "true" or e.get("Hidden") == "true":
+        continue
+    if "OnlyShowIn" in e or not e.get("Name") or not e.get("Exec"):
+        continue
+    command = " ".join(FIELD_CODES.sub("", e["Exec"]).replace("%%", "%").split())
+    if e.get("Terminal") == "true":
+        if not has_foot:
+            continue
+        command = "foot " + command
+    app = {"id": file, "name": e["Name"][:80], "exec": command[:1000]}
+    icon = find_icon(e.get("Icon", ""))
+    if icon:
+        target = file[: -len(".desktop")] + os.path.splitext(icon)[1]
+        shutil.copyfile(icon, os.path.join(out, "icons", target))
+        app["icon"] = target
+    apps.append(app)
+
+# TOML: JSON strings are valid TOML basic strings.
+with open(os.path.join(out, "apps.toml"), "w") as f:
+    for app in apps:
+        f.write("[[app]]\n" + "".join(f"{k} = {json.dumps(v)}\n" for k, v in app.items()) + "\n")
+print(f"cells: {len(apps)} programs for the launcher")

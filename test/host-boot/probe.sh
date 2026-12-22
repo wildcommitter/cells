@@ -78,6 +78,26 @@ run work 'echo keep > keep; echo x > /var/tmp/root' > /dev/null; is "stop" "$(ti
 cellctl set work private_gb 12 > /dev/null 2>&1
 is "home survives a restart, the root does not" "$(run work 'cat keep; ls /var/tmp/root 2>&1')" "keep*No such file*"
 is "and its private volume grew while stopped" "$(run work 'df -BG --output=size /rw | tail -1 | tr -d " G"')" "1[12]"
+# The shell and its launcher: every qube's programs, started in that qube; the host's own are hidden.
+A=$HOME/.local/share/applications
+for _ in $(seq 40); do ls "$A"/cells-work-* > /dev/null 2>&1 && break; sleep 0.5; done
+is "the bar is up" "$(niri msg --json layers | jq -r '.[].namespace' | grep -c '^noctalia-bar')" "[1-9]*"
+is "the launcher lists work's programs" "$(grep -h '^Name=\[work\]' "$A"/cells-work-*.desktop | sort | tr '\n' ' ')" "Name=[[]work] Firefox Name=[[]work] Foot Name=[[]work] Text Editor "
+is "the Debian qube's too" "$(grep -lh '^Name=\[deb\]' "$A"/cells-deb-*.desktop | wc -l)" "[1-9]*"
+# Two disposable templates here (default-dvm and dvm), so each entry names its template.
+is "and a disposable for each program of each disposable template" "$(grep -h '^Name=\[dispvm' "$A"/cells-dispvm-*.desktop | grep Firefox | sort | tr '\n' ' ')" "Name=[[]dispvm default-dvm] Firefox Name=[[]dispvm dvm] Firefox "
+is "host programs are hidden" "$(grep -c '^NoDisplay=true' "$A"/foot.desktop 2>&1)" "1"
+is "entries carry the template's icons" "$(grep -h '^Icon=/usr/share/cells/apps/fedora-work/icons/' "$A"/cells-work-*.desktop | head -1 | cut -d/ -f1-6)" "Icon=/usr/share/cells/apps/fedora-work"
+entry=$(grep -l '^Name=\[personal\] Foot' "$A"/cells-personal-*.desktop | head -1)
+sh -c "$(sed -n 's/^Exec=//p' "$entry")" > /dev/null 2>&1 &
+for _ in $(seq 150); do [ -n "$(app personal)" ] && break; sleep 0.2; done
+is "a launcher entry starts the program in its qube" "$(app personal | cut -d'|' -f2)" "cells.personal.foot"
+noctalia msg panel-toggle launcher > /dev/null 2>&1; sleep 2
+niri msg action screenshot-screen --path /tmp/out/launcher.png > /dev/null 2>&1; sleep 1
+noctalia msg panel-toggle launcher > /dev/null 2>&1
+niri msg action close-window --id "$(niri msg --json windows | jq -r 'first(.[] | select(.app_id == "cells.personal.foot") | .id)')" > /dev/null 2>&1
+timeout 60 cellctl stop personal > /dev/null 2>&1
+
 # A standalone qube: QEMU boots an installer ISO into the qube's own disk; its screen is a filtered window.
 is "create a standalone qube" "$(cellctl create full --standalone --iso alpine-virt-3.25.1-x86_64.iso orange 2>&1)" "created full with id *"
 is "it starts without an agent" "$(timeout 60 cellctl start full 2>&1)" ""
@@ -85,7 +105,7 @@ for _ in $(seq 100); do [ -n "$(app full)" ] && break; sleep 0.2; done
 is "its screen is a labelled window" "$(app full | cut -d'|' -f2 | cut -d. -f1-2)" "cells.full"
 is "QEMU runs as the qube's own user" "$(ps -o user= -C cells-full | sort -u)" "cells-q16"
 is "nothing can be run in it from the host" "$(run full id)" "*standalone qube*"
-niri msg action screenshot-screen --path /tmp/out/standalone.png -d false > /dev/null 2>&1; sleep 1
+niri msg action screenshot-screen --path /tmp/out/standalone.png > /dev/null 2>&1; sleep 1
 is "it stops" "$(timeout 70 cellctl stop full 2>&1) $(state full)" " stopped"
 is "the ISO can be detached once installed" "$(cellctl set full iso '' 2>&1)$(grep -c '^iso' /etc/cells/qubes.d/full.toml)" "0"
 is "its disk is its own" "$(stat -c '%U %a' /var/lib/cells/private/full.img)" "cells-q* 600"
@@ -108,5 +128,5 @@ for _ in $(seq 40); do cellctl list | grep -q '^disp' || break; sleep 0.5; done
 is "no ports or channels are left" "$(ls /sys/class/net | grep -c ct-q) $(ls /run/cells/windows | wc -l) $(pgrep -c cells-wlproxy)" "0 0 0"
 is "clone copies a stopped qube with its home" "$(cellctl clone work work2 2>&1) $(run work2 'uname -n; cat keep')" "cloned work to work2 with id 17 work2*keep"
 timeout 60 cellctl stop work2 > /dev/null 2>&1
-niri msg action screenshot-screen --path /tmp/out/screen.png -d false > /dev/null 2>&1
+niri msg action screenshot-screen --path /tmp/out/screen.png > /dev/null 2>&1
 touch /tmp/out/done

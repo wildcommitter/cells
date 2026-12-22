@@ -1,9 +1,26 @@
-// cells host session. Ported from the owner's niri config, without noctalia and
-// application launchers: the host runs no user applications.
+// cells host session. Ported from the owner's niri config, with the Noctalia shell as on CachyOS.
+// The host runs no user applications: the launcher lists the qubes' programs, and starts each in its
+// qube (cellctl session writes the entries; host programs are hidden).
 
 // Border colours of the qubes, written by cellsd.
 include optional=true "/run/cells/niri.kdl"
 spawn-at-startup "cellctl" "session"
+spawn-at-startup "noctalia"
+
+// Noctalia's own windows (settings) float; its bar, panels and notifications are layer surfaces.
+window-rule {
+    match app-id="dev.noctalia.Noctalia"
+    open-floating true
+    default-column-width { fixed 1080; }
+    default-window-height { fixed 920; }
+}
+layer-rule {
+    match namespace="^noctalia-wallpaper"
+    place-within-backdrop true
+}
+debug {
+    honor-xdg-activation-with-invalid-serial
+}
 
 input {
     keyboard {
@@ -173,10 +190,19 @@ binds {
     // ─── Host tools ───
     Mod+Return                          hotkey-overlay-title="Host Terminal: foot" { spawn "foot"; }
     Mod+ALT+L                           hotkey-overlay-title="Lock Screen: swaylock" { spawn "swaylock"; }
-    XF86AudioRaiseVolume                allow-when-locked=true { spawn "wpctl" "set-volume" "-l" "1.0" "@DEFAULT_AUDIO_SINK@" "5%+"; }
-    XF86AudioLowerVolume                allow-when-locked=true { spawn "wpctl" "set-volume" "@DEFAULT_AUDIO_SINK@" "5%-"; }
-    XF86AudioMute                       allow-when-locked=true { spawn "wpctl" "set-mute" "@DEFAULT_AUDIO_SINK@" "toggle"; }
-    XF86AudioMicMute                    allow-when-locked=true { spawn "wpctl" "set-mute" "@DEFAULT_AUDIO_SOURCE@" "toggle"; }
-    XF86MonBrightnessUp                 allow-when-locked=true { spawn "brightnessctl" "set" "5%+"; }
-    XF86MonBrightnessDown               allow-when-locked=true { spawn "brightnessctl" "set" "5%-"; }
+
+    // ─── Noctalia shell ───
+    Mod+Space                           hotkey-overlay-title="Launcher: programs of every qube" { spawn-sh "noctalia msg panel-toggle launcher"; }
+    Mod+CTRL+Return                     hotkey-overlay-title="Launcher" { spawn-sh "noctalia msg panel-toggle launcher"; }
+    Mod+S                               hotkey-overlay-title="Control Center" { spawn-sh "noctalia msg panel-toggle control-center"; }
+    Mod+Shift+S                         hotkey-overlay-title="Shell Settings" { spawn-sh "noctalia msg settings-toggle"; }
+    Mod+Shift+Q                         hotkey-overlay-title="Session Menu" { spawn-sh "noctalia msg panel-toggle session"; }
+    Alt+Tab                             { spawn-sh "noctalia msg window-switcher hold"; }
+    Alt+Shift+Tab                       { spawn-sh "noctalia msg window-switcher hold reverse"; }
+    XF86AudioRaiseVolume                allow-when-locked=true { spawn-sh "noctalia msg volume-up"; }
+    XF86AudioLowerVolume                allow-when-locked=true { spawn-sh "noctalia msg volume-down"; }
+    XF86AudioMute                       allow-when-locked=true { spawn-sh "noctalia msg volume-mute"; }
+    XF86AudioMicMute                    allow-when-locked=true { spawn-sh "noctalia msg mic-mute"; }
+    XF86MonBrightnessUp                 allow-when-locked=true { spawn-sh "noctalia msg brightness-up"; }
+    XF86MonBrightnessDown               allow-when-locked=true { spawn-sh "noctalia msg brightness-down"; }
 }

@@ -33,9 +33,10 @@ COPY host/rootfs/ /
 # Kernels and compressed templates, made by host/build.sh. The host has no network, so they come with the image.
 COPY --from=guests kernels/ /usr/lib/cells/kernels/
 COPY --from=guests templates/ /usr/share/cells/templates/
+COPY --from=guests apps/ /usr/share/cells/apps/
 COPY --from=build /out/ /
 RUN set -eux; \
-    dnf -y install --setopt=install_weak_deps=False niri virglrenderer; \
+    dnf -y install --setopt=install_weak_deps=False niri virglrenderer noctalia; \
     for tool in foot swaylock wpctl brightnessctl; do command -v "$tool"; done; \
     crosvm version; cloud-hypervisor --version; ldd /usr/bin/crosvm /usr/bin/cloud-hypervisor /usr/bin/cells-wlctx | { ! grep 'not found'; }; \
     niri validate --config /etc/niri/config.kdl; \

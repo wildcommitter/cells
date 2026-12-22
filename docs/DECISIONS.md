@@ -264,3 +264,14 @@ it is copied in. bootc must run in install_t, which it enters when an administra
 ## Growing a private volume
 `private_gb` (10 by default) sizes a qube's private volume. Raising it grows the file and its ext4 file system on the
 host, offline, at the next start (e2fsck, then resize2fs); lowering it does nothing, so no home is ever cut short.
+
+## Desktop shell and launcher
+Noctalia (Fedora's own package, as CachyOS's niri edition uses) gives the bar, launcher, control center, notifications
+and on-screen display. System defaults are in /etc/xdg/noctalia/cells.toml: offline mode, no weather, location,
+telemetry, calendar or currency rates, and no colour templates (they write other programs' configs, niri's included).
+The launcher lists every qube's programs: each template's menu entries and icons are collected when the template is
+built (guest/mkosi/app/mkosi.finalize) and shipped in /usr/share/cells/apps; nothing comes from a running qube.
+`cellctl session` writes an entry per program of each qube (`[work] Firefox`), per program of each disposable
+template (`[dispvm] Firefox`, or `[dispvm NAME]` when there are several) and per standalone qube, and hides the host's
+own programs except Noctalia's settings. An entry runs `cellctl launch QUBE TEMPLATE APP`: cellctl takes the command
+from the manifest, so no command line from a template is ever written into a host file. swaylock stays the locker.
