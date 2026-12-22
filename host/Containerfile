@@ -40,6 +40,7 @@ RUN set -eux; \
     crosvm version; cloud-hypervisor --version; ldd /usr/bin/crosvm /usr/bin/cloud-hypervisor /usr/bin/cells-wlctx | { ! grep 'not found'; }; \
     niri validate --config /etc/niri/config.kdl; \
     /tmp/build/allow-nested-kvm.sh; \
+    for id in $(seq 10 250); do echo "u cells-q$id - \"cells qube $id\" /"; done > /usr/lib/sysusers.d/cells-qubes.conf; \
     semodule -N -X 300 -i /tmp/selinux/cells_crosvm.cil; \
     systemctl enable cells-firstboot.service cellsd.service cells-net.service cells-sys@sys-net.service cells-sys@sys-firewall.service; \
     # Local container storage accepts only our image, signed with our key, as secureblue's ISOs do. Per-image

@@ -1,5 +1,5 @@
 #!/usr/bin/bash
 # One argument per line, written by cellsd.
 set -euo pipefail
-mapfile -t args < "/run/cells/$1.args"
+mapfile -t args < "/run/cells/q$1.args"
 exec /usr/bin/crosvm "${args[@]}"

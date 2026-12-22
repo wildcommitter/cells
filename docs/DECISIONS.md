@@ -123,7 +123,8 @@ One Rust crate, `cellsd/`. Tested through `cellctl` on the host image, enforcing
 
 - Definitions: `/etc/cells/qubes.d/NAME.toml`. Unknown keys are errors. A fixed `id` gives each qube its address, MAC and CID.
 - cellsd (root) copies the template, makes the private volume, plugs in the network port and starts
-  `cells-qube@NAME.service`, where crosvm runs as the user `cells`. All qubes share that user for now.
+  `cells-qube@NAME.service`, where crosvm runs as `cells-qID`, a host user per qube made at build time for ids 10 to 250. It owns only that qube's disks (0600)
+  and, with the session, its window socket (0660, group cells-qID). sys-net and sys-firewall run as `cells`.
 - `cellctl session`, started by niri, makes the restricted window sockets and shows questions, because only the session can
   reach the compositor. After login the filter process holds no privileged connection.
 - Calls: guests connect to the host over vsock port 6000. The source is the connection's CID, set by the kernel. Policy in

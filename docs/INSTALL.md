@@ -1,0 +1,41 @@
+# Installing and updating cells
+
+## Build
+Everything is rootless and runs from the repository root. Needs Nix with flakes, podman, QEMU and about 60 GB free.
+
+1. Kernels, templates and the host image: `host/build.sh out` (about an hour the first time).
+2. Installer image: `podman build -t localhost/cells-installer:dev iso/installer`.
+3. Signing key, once: `cd out/keys && cosign generate-key-pair`. Copy `cosign.pub` to
+   `host/rootfs/usr/share/pki/containers/cells.pub` and rebuild the host image. Keep `cosign.key` offline, with a password.
+4. A Fedora Cloud image for the builder VM, checked against Fedora's signed CHECKSUM:
+   download `Fedora-Cloud-Base-Generic-45-*.qcow2` and `Fedora-Cloud-45-*-CHECKSUM` into `out/builder`, then
+   `gpg --verify` the CHECKSUM with the Fedora 45 key and `sha256sum -c` the image.
+5. ISO and qcow2: `iso/build-in-vm.sh localhost/cells-host:dev localhost/cells-installer:dev out`.
+   They land in `out/iso/out/`.
+
+## Install
+Write the ISO to a USB stick, boot it and follow Anaconda. It installs from the ISO itself; no network is needed, and
+the host never gets one. Use Btrfs. On first boot cells unpacks its templates and defines `work` and `default-dvm`;
+`sys-net` takes every network card.
+
+Before you install on the real machine, read `REAL_HARDWARE.md`: some things can only be checked there.
+
+## Use
+- `cellctl list`, `cellctl start NAME`, `cellctl stop NAME`, `cellctl run NAME COMMAND`.
+- New qube: write `/etc/cells/qubes.d/NAME.toml` (id, template, label; network and nested are off unless set).
+- Policy: `/etc/cells/policy.d/*.policy`, first match wins, anything not listed is denied.
+- Copy between qubes: Ctrl+Shift+C in the source window, Ctrl+Shift+V in the target window.
+- In qubes: `cells-agent copy QUBE FILE`, `cells-agent open FILE` (in a disposable), `cells-agent open-url URL`,
+  `cells-agent ssh-proxy QUBE` (split SSH; needs a policy rule).
+
+## Update
+The host has no network and no registry (by choice, for now). Updates come as signed image files:
+
+1. On the build machine: rebuild with `host/build.sh out NEWTAG`, then save it signed:
+   `skopeo copy --sign-by-sigstore-private-key out/keys/cosign.key containers-storage:localhost/cells-host:NEWTAG oci-archive:cells-NEWTAG.oci`
+2. Bring `cells-NEWTAG.oci` to the cells host, for example on a USB stick.
+3. On the host, as root: `skopeo copy oci-archive:cells-NEWTAG.oci containers-storage:localhost/cells-host:NEWTAG`, then
+   `bootc switch --transport containers-storage localhost/cells-host:NEWTAG` and reboot. The policy refuses images
+   that are not signed with your key. `bootc rollback` returns to the previous image.
+
+Step 1's signature survives in the archive, but this path has not been tested end to end yet.

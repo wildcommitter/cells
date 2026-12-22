@@ -12,6 +12,9 @@ is "programs cannot make user namespaces" "$(unshare -U true 2>&1 && echo yes ||
 for _ in $(seq 100); do cellctl list > /dev/null 2>&1 && break; sleep 0.1; done
 s=$(date +%s%N); is "a command runs in work, which starts by itself" "$(run work 'uname -n; id -un')" $'work\nuser'
 echo "     work answered after $((($(date +%s%N) - s) / 1000000)) ms"
+owner() { stat -c %U "$1"; }
+is "each qube's files and VMM belong to its own host user" "$(owner /var/lib/cells/private/work.img) $(owner /var/lib/cells/run/work.img) $(owner /run/cells/windows/work) $(ps -o user= -C crosvm | sort -u | tr '\n' ' ')" "cells-q10 cells-q10 tester cells cells-q10 "
+is "and nobody else can read them" "$(stat -c %a /var/lib/cells/private/work.img) $(stat -c '%a %G' /run/cells/windows/work)" "600 660 cells-q10"
 is "list shows it" "$(state work) $(state vault)" "running stopped"
 run work 'setsid foot --title="[vault] fake" >/dev/null 2>&1 &'; for _ in $(seq 50); do [ -n "$(app work)" ] && break; sleep 0.1; done
 is "its window carries the host's label" "$(app work)" "[[]work] [[]vault] fake|cells.work.foot"

@@ -1,11 +1,12 @@
 [Unit]
-Description=Qube %i
+Description=Qube with id %i
 [Service]
 Type=exec
-User=cells
-Group=cells
-SupplementaryGroups=kvm cells-desktop
-# cellsd wrote /run/cells/%i.args.
+# One host user per qube, made at build time for every possible id. It owns only this qube's files.
+User=cells-q%i
+Group=cells-q%i
+SupplementaryGroups=kvm
+# cellsd wrote /run/cells/q%i.args.
 ExecStart=/usr/libexec/cells/qube %i
 ProtectSystem=strict
 ProtectHome=yes

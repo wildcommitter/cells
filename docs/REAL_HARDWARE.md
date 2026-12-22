@@ -1,0 +1,20 @@
+# Only on real hardware
+
+QEMU cannot test these. Check them on the machine before trusting it.
+
+## Primary desktop (i7-14700KF, Radeon R9700, Intel X550 and I226-V)
+- [ ] niri runs on the R9700, and qube windows appear with their border colours.
+- [ ] sys-net gets the X550 (ixgbe) and the I226-V (igc), with MSI-X interrupts, and gets an address by DHCP.
+- [ ] The cards' IOMMU groups contain nothing else the host needs (`find /sys/kernel/iommu_groups/ -type l`).
+- [ ] Ctrl+Shift+C and Ctrl+Shift+V with real key presses; the swaynag question with a real click.
+- [ ] Audio: not done yet in cells at all.
+- [ ] Suspend and resume with sys-net holding the cards.
+- [ ] A Qubes OS 4.3 installer boots in a standalone qube with nested on (standalone qubes are not built yet).
+- [ ] `ujust audit-secureblue` passes, or each failure is explained in THREAT_MODEL.md.
+- [ ] Boot times per qube, and memory use with five qubes running.
+
+## ThinkPad X1 Carbon Gen 12 (Intel iGPU, Intel Wi-Fi)
+- [ ] niri on the Intel iGPU.
+- [ ] Wi-Fi in sys-net: needs iwlwifi and its firmware in the sys-net kernel and template, which are not there yet.
+- [ ] Suspend and resume, lid close, battery.
+- [ ] USB: sys-usb is phase 2 of the design and not built.

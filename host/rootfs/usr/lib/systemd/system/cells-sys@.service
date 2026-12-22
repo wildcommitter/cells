@@ -8,9 +8,9 @@ User=cells
 Group=cells
 SupplementaryGroups=kvm
 # A fresh copy of the template on every start; nothing written inside survives.
-ExecStartPre=/usr/bin/cp --reflink=auto --sparse=always /var/lib/cells/templates/%i.raw /var/lib/cells/run/%i.img
+ExecStartPre=/usr/bin/cp --reflink=auto --sparse=always /var/lib/cells/templates/%i.raw /var/lib/cells/run/sys/%i.img
 ExecStart=/usr/libexec/cells/%i
-ExecStopPost=/usr/bin/rm -f /var/lib/cells/run/%i.img
+ExecStopPost=/usr/bin/rm -f /var/lib/cells/run/sys/%i.img
 Restart=on-failure
 RestartSec=2
 # Passing a device through pins all guest memory.
@@ -18,6 +18,6 @@ LimitMEMLOCK=infinity
 ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
-ReadWritePaths=/var/lib/cells/run
+ReadWritePaths=/var/lib/cells/run/sys
 [Install]
 WantedBy=multi-user.target

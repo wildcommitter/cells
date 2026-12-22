@@ -104,7 +104,7 @@ impl Daemon {
         }
         let result = self.prepare(name, &qube, disposable).and_then(|()| {
             // Waits until the unit ends, for whatever reason, and then cleans up.
-            let (daemon, name, unit) = (self.me.upgrade().ok_or("shutting down")?, name.to_owned(), unit(name));
+            let (daemon, name, unit) = (self.me.upgrade().ok_or("shutting down")?, name.to_owned(), unit(qube.id));
             let mut child = Command::new("systemctl").args(["start", "--wait", &unit]).spawn().map_err(|e| e.to_string())?;
             thread::spawn(move || {
                 let _ = child.wait();
@@ -133,14 +133,23 @@ impl Daemon {
             run("mkfs.ext4", &["-q", "-F", "-L", "private", "-E", "lazy_itable_init=1,root_owner=0:0", &text(&new)])?;
             fs::rename(&new, &private).map_err(|e| e.to_string())?;
         }
-        run("chown", &["cells:cells", "--", &root, &text(&private)])?;
+        // Each qube's VMM runs as a user of its own, so it can open only its own disks and window socket.
+        let owner = format!("{0}:{0}", user(qube.id));
+        run("chown", &[&owner, "--", &root, &text(&private)])?;
+        run("chmod", &["0600", "--", &root, &text(&private)])?;
         if qube.network {
             let (tap, mac, ip) = (qube::tap(qube.id), qube::mac(qube.id), qube::address(qube.id).to_string());
-            run("/usr/libexec/cells/net", &["attach", "cells-down", &tap, &mac, &ip, "leaf", "cells"])?;
+            run("/usr/libexec/cells/net", &["attach", "cells-down", &tap, &mac, &ip, "leaf", &user(qube.id)])?;
         }
         self.ask_session(&["window", name])?;
+        // The session made the socket; only this qube's user may connect to it.
+        let socket = text(&self.paths.window(name));
+        run("chgrp", &[&user(qube.id), "--", &socket])?;
+        run("chmod", &["0660", "--", &socket])?;
         let args = launch::arguments(&self.paths, name, qube, disposable).join("\n");
-        fs::write(args_file(name), args + "\n").map_err(|e| e.to_string())
+        let file = args_file(qube.id);
+        fs::write(&file, args + "\n").map_err(|e| e.to_string())?;
+        run("chown", &[&user(qube.id), "--", &text(&file)])
     }
 
     /// Undo `prepare`, however far it got.
@@ -155,7 +164,7 @@ impl Daemon {
                 eprintln!("{name}: {e}");
             }
         }
-        let _ = (fs::remove_file(self.paths.root(name)), fs::remove_file(args_file(name)));
+        let _ = (fs::remove_file(self.paths.root(name)), fs::remove_file(args_file(id)));
         if disposable {
             let _ = fs::remove_file(self.paths.private(name, true));
         }
@@ -177,7 +186,7 @@ impl Daemon {
             return Ok(());
         }
         eprintln!("{name}: did not shut down, stopping it");
-        run("systemctl", &["stop", &unit(name)])?;
+        run("systemctl", &["stop", &unit(id)])?;
         if wait(STOP_LIMIT) { Ok(()) } else { Err(format!("{name} does not stop")) }
     }
 
@@ -333,11 +342,15 @@ impl broker::Host for Daemon {
     }
 }
 
-fn unit(name: &str) -> String {
-    format!("cells-qube@{name}.service")
+/// Units are named by id: the id also picks the qube's host user, cells-qID.
+fn unit(id: u8) -> String {
+    format!("cells-qube@{id}.service")
 }
-fn args_file(name: &str) -> PathBuf {
-    Path::new(RUNTIME).join(format!("{name}.args"))
+fn user(id: u8) -> String {
+    format!("cells-q{id}")
+}
+fn args_file(id: u8) -> PathBuf {
+    Path::new(RUNTIME).join(format!("q{id}.args"))
 }
 
 fn listen() -> io::Result<UnixListener> {
