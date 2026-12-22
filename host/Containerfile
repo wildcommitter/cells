@@ -46,7 +46,7 @@ RUN set -eux; \
     # From secureblue's audit: no 32-bit programs (the host runs none). See cells-selinux-booleans.service too.
     printf 'kargs = ["ia32_emulation=0"]\n' > /usr/lib/bootc/kargs.d/30-cells.toml; \
     for id in $(seq 10 250); do echo "u cells-q$id - \"cells qube $id\" /"; done > /usr/lib/sysusers.d/cells-qubes.conf; \
-    semodule -N -X 300 -i /tmp/selinux/cells_crosvm.cil; \
+    semodule -N -X 300 -i /tmp/selinux/*.cil; \
     systemctl enable cells-selinux-booleans.service cells-firstboot.service cellsd.service cells-net.service cells-sys@sys-net.service cells-sys@sys-firewall.service cells-sys@sys-usb.service; \
     # Local container storage accepts only our image, signed with our key, as secureblue's ISOs do. Per-image
     # scopes are not valid for this transport, so the rule covers all of it: the host runs no other containers.

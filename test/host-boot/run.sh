@@ -2,7 +2,7 @@
 # Boot the host image's root filesystem in headless QEMU with its own kernel arguments.
 # Tests SELinux, KVM and the session. It does not test bootc install, UEFI or the ISO.
 # Usage: run.sh WORK_DIR [PERMISSIVE]   (rootless; writes only to WORK_DIR and podman storage)
-# PERMISSIVE=1 only logs what SELinux would block for crosvm.
+# PERMISSIVE=1 only logs what SELinux would block for crosvm; PERMISSIVE=DOMAIN does it for another domain.
 set -euo pipefail
 here=$(dirname "$(realpath "$0")"); work=$(realpath -m "$1"); permissive=${2:-0}
 mkdir -p "$work/ctx/guest" "$work/out"

@@ -11,4 +11,4 @@ RUN set -eux; cd /usr/share/cells-test; systemd-sysusers; \
     cp cells-test*.service /usr/lib/systemd/system/; systemctl enable cells-test.service; \
     \
     cp cells/qubes.d/* /etc/cells/qubes.d/; install -d /var/lib/cells/isos; mv isos/*.iso /var/lib/cells/isos/; cp cells/policy.d/* /etc/cells/policy.d/; echo all > /etc/cells/sys-usb.conf; \
-    if [ "$PERMISSIVE" = 1 ]; then echo '(typepermissive cells_crosvm_t)' > /tmp/cells_permissive.cil; semodule -N -i /tmp/cells_permissive.cil; fi
+    if [ "$PERMISSIVE" != 0 ]; then d=$PERMISSIVE; [ "$d" = 1 ] && d=cells_crosvm_t; echo "(typepermissive $d)" > /tmp/cells_permissive.cil; semodule -N -i /tmp/cells_permissive.cil; fi

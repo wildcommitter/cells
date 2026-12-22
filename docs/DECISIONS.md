@@ -293,3 +293,9 @@ cellctl or the tray sees it. The tray (cells-tray, ksni) is the devices icon in 
 "Attach to" each qube, a check against the one that has it, and Detach.
 Gap: Fedora builds the xHCI driver into the kernel, so the host binds a controller at boot until usb-claim moves
 it: devices plugged in at boot are seen by the host for a few seconds. Qubes hides controllers in the initramfs.
+
+## Cloud Hypervisor in its own SELinux domain
+`host/selinux/cells_ch.cil`: `/usr/bin/cloud-hypervisor` runs as `cells_ch_t`, entered from the unit's script. Its rules
+come from a boot with the domain in logging mode: KVM, VFIO devices, the tap, its disk and socket in
+`/var/lib/cells/run/sys`, and the journal. The units set NoNewPrivileges, so the policy allows `nnp_transition` into
+this domain only. The host boot test checks that Cloud Hypervisor runs as `cells_ch_t`, with no denials.

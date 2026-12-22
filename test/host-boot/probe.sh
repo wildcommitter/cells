@@ -69,6 +69,7 @@ is "a link opens in Firefox in a disposable" "$(niri msg --json windows | jq -r 
 niri msg action close-window --id "$(niri msg --json windows | jq -r 'first(.[] | select(.app_id | test("^cells\\.disp")) | .id)')"
 for _ in $(seq 60); do cellctl list | grep -q '^disp' || break; sleep 0.5; done
 is "closing the browser ends that disposable" "$(cellctl list | grep -c '^disp')" 0
+is "Cloud Hypervisor runs in its own SELinux domain" "$(ps -eo label=,comm= | awk '$2 ~ /^cloud-hyper/ {print $1}' | cut -d: -f3 | sort -u)" "cells_ch_t"
 # Split SSH: the key stays in vault; work may use it after the question is answered.
 run vault 'ssh-keygen -q -t ed25519 -N "" -C vault-key -f .ssh-key && setsid ssh-agent -a $XDG_RUNTIME_DIR/ssh-agent.sock > /dev/null && sleep 0.3 && SSH_AUTH_SOCK=$XDG_RUNTIME_DIR/ssh-agent.sock ssh-add -q .ssh-key 2>&1 && rm .ssh-key' > /dev/null
 run work 'setsid cells-agent ssh-proxy vault > /dev/null 2>&1 &'; sleep 0.5
