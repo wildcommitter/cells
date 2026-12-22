@@ -18,7 +18,8 @@ pub trait Host {
     fn ask(&self, service: &str, source: &str, target: &str) -> bool;
     /// Connect to a qube's agent, starting the qube or a new disposable if needed.
     /// Returns the actual name of the target.
-    fn connect(&self, target: &str) -> Result<(String, UnixStream)>;
+    /// Connects to `target` for a call from `source`, which picks the template of a new disposable.
+    fn connect(&self, source: &str, target: &str) -> Result<(String, UnixStream)>;
     /// The call is over. Disposables that were started for it end here.
     fn done(&self, target: &str);
     fn log(&self, line: &str);
@@ -64,7 +65,7 @@ fn open(host: &impl Host, source: &str, service: &str, target: &str) -> Result<(
         Action::Ask if !host.ask(service, source, target) => return Err("denied by the user".into()),
         Action::Ask | Action::Allow => {}
     }
-    let (name, agent) = host.connect(target)?;
+    let (name, agent) = host.connect(source, target)?;
     match serve(agent, service, source) {
         Ok(agent) => Ok((name, agent)),
         Err(e) => {

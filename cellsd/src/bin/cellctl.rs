@@ -25,6 +25,7 @@ const USAGE: &str = "usage: cellctl COMMAND
                            a full VM that boots FILE from /var/lib/cells/isos into its own disk,
                            for example: create qubes --standalone --iso Qubes-R4.3.0-x86_64.iso red nested=on
   set NAME iso ''           detach the ISO once the system is installed
+  set NAME default_dispvm T  disposables opened from NAME start from T ('' for the default)
   set NAME private_gb N     grow a qube's private volume (/home) at its next start; it never shrinks
   clone FROM TO            a copy of a stopped qube, home included
   set NAME KEY VALUE       label, network, memory, vcpus, nested, autostart, template

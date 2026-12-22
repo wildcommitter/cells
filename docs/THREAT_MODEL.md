@@ -54,11 +54,15 @@ read the clipboard of other qubes, or use another qube's services without permis
 | `cells_var_lib_t` has the attributes of ordinary service data | qube disks | So systemd can manage them; some confined services may write them. To tighten. |
 
 ## Known gaps, to close before relying on it
-1. crosvm's main process has no seccomp filter; cells-wlproxy and Cloud Hypervisor have no SELinux domain of their own.
+1. crosvm's and Cloud Hypervisor's main processes now have a systemd system-call filter and no writable executable
+   memory, and cells-wlproxy restricts itself with Landlock (DECISIONS.md), but none of cells-wlproxy, Cloud Hypervisor
+   or QEMU (standalone qubes) has an SELinux domain of its own: they run in the generic service domain.
 2. All qubes share one SELinux domain; MCS categories per qube (as sVirt does) would add a second wall.
-3. secureblue's own audit (`ujust audit-secureblue`) has not been run on the image.
+3. Standalone qubes' QEMU may map writable executable memory: Mesa draws its window in software and needs it.
 4. The private signing key has no password, and lives on the build machine.
-5. Nothing has run on the real hardware; see `REAL_HARDWARE.md`.
+5. Nothing has run on the real hardware, including a Qubes OS 4.3 install in a standalone qube; see `REAL_HARDWARE.md`.
+
+(secureblue's audit has now been run; its results are below.)
 
 ## secureblue's audit (`ujust audit-secureblue`), on the host image in QEMU
 Run by the host boot test. Changed in the image: `ia32_emulation=0`, and `trivalent_exec_flatpaks` set off at every boot (semanage cannot store it during the build).

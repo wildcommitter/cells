@@ -28,7 +28,7 @@ impl broker::Host for &Fake {
         self.answer
     }
     /// An agent that answers with what it was asked and then what it received.
-    fn connect(&self, target: &str) -> Result<(String, UnixStream), String> {
+    fn connect(&self, _source: &str, target: &str) -> Result<(String, UnixStream), String> {
         let (ours, mut agent) = UnixStream::pair().unwrap();
         thread::spawn(move || {
             let line = request::read_line(&mut agent).unwrap();

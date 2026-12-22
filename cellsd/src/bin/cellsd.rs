@@ -69,7 +69,8 @@ fn toml_value(key: &str, value: &str) -> Result<String> {
         // An empty iso detaches it; the file name is checked when the definition is parsed.
         "iso" if value.is_empty() => Ok(String::new()),
         "iso" if value.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b)) => Ok(format!("\"{value}\"")),
-        "label" | "template" if value.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-') => Ok(format!("\"{value}\"")),
+        "default_dispvm" if value.is_empty() => Ok(String::new()),
+        "label" | "template" | "default_dispvm" if value.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-') => Ok(format!("\"{value}\"")),
         _ => Err(format!("cannot set {key} to {value:?}")),
     }
 }
@@ -536,11 +537,18 @@ impl broker::Host for Daemon {
     fn ask(&self, service: &str, source: &str, target: &str) -> bool {
         self.ask_session(&["ask", service, source, target]).is_ok_and(|a| a.get(1).is_some_and(|w| w == "yes"))
     }
-    fn connect(&self, target: &str) -> Result<(String, UnixStream)> {
+    fn connect(&self, source: &str, target: &str) -> Result<(String, UnixStream)> {
         let name = if target == NEW_DISPOSABLE {
-            let defaults = qube::load(Path::new(QUBES))?;
-            let (template, _) = defaults.iter().find(|(_, q)| q.disposable_template).ok_or("no disposable template")?;
-            self.start_disposable(template)?
+            let all = qube::load(Path::new(QUBES))?;
+            // The caller's own choice, else the first disposable template by name. A disposable's caller is its
+            // template's choice too: disposables are not in qubes.d.
+            let caller = all.get(source).or_else(|| self.state().running.get(source).and_then(|r| all.values().find(|q| q.id == r.qube.id)));
+            let template = match caller.and_then(|q| q.default_dispvm.clone()) {
+                Some(t) if all.get(&t).is_some_and(|q| q.disposable_template) => t,
+                Some(t) => return Err(format!("{source}'s default_dispvm {t} is not a disposable template")),
+                None => all.iter().find(|(_, q)| q.disposable_template).map(|(n, _)| n.clone()).ok_or("no disposable template")?,
+            };
+            self.start_disposable(&template)?
         } else {
             // A disposable cannot be started by name, only `@dispvm`.
             if !self.state().running.contains_key(target) {

@@ -54,6 +54,9 @@ is "a file opens in a disposable" "$(niri msg --json windows | jq -r '.[] | sele
 niri msg action close-window --id "$(niri msg --json windows | jq -r 'first(.[] | select(.app_id | test("^cells\\.disp")) | .id)')"
 for _ in $(seq 60); do cellctl list | grep -q '^disp' || break; sleep 0.5; done
 is "closing it ends the disposable" "$(cellctl list | grep -c '^disp') $(run work 'cat note.txt')" "0 line one"
+cellctl set work default_dispvm personal > /dev/null 2>&1
+is "a qube's own disposable template must be one" "$(run work 'cells-agent open-url https://example.org 2>&1; echo $?')" "*refused*1"
+cellctl set work default_dispvm '' > /dev/null 2>&1
 is "only web addresses open" "$(run work 'cells-agent open-url file:///etc/shadow; echo $?')" "*only http*1"
 is "a Debian qube runs" "$(run deb 'grep ^ID= /etc/os-release; id -un')" $'ID=debian\nuser'
 run deb 'setsid foot >/dev/null 2>&1 &'; for _ in $(seq 50); do [ -n "$(app deb)" ] && break; sleep 0.1; done
