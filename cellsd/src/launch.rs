@@ -57,6 +57,16 @@ impl Paths {
 pub const OVMF_CODE: &str = "/usr/share/edk2/ovmf/OVMF_CODE_4M.qcow2";
 pub const OVMF_VARS: &str = "/usr/share/edk2/ovmf/OVMF_VARS_4M.qcow2";
 
+/// SELinux labels of a crosvm qube: one category per qube, its id. The process gets the same one in
+/// /usr/libexec/cells/qube, so SELinux keeps a VMM away from every other qube's disks and window socket.
+/// Ids are unique among running qubes and start at 10; sys-firewall uses category 2.
+pub fn image_label(id: u8) -> String {
+    format!("system_u:object_r:cells_image_t:s0:c{id}")
+}
+pub fn window_label(id: u8) -> String {
+    format!("system_u:object_r:cells_window_t:s0:c{id}")
+}
+
 /// A standalone qube: QEMU, because crosvm boots neither ISOs nor UEFI installers. Its screen is QEMU's SDL
 /// window without GL, which connects to the qube's filtered window socket like any qube's programs.
 /// SDL, not GTK: GTK's image loaders start helper processes, which QEMU's sandbox forbids, and it crashed.
@@ -126,6 +136,13 @@ pub fn arguments(paths: &Paths, name: &str, qube: &Qube, disposable: bool) -> Ve
 mod tests {
     use super::*;
     use crate::qube::parse;
+
+    #[test]
+    fn labels_carry_the_qubes_own_category() {
+        assert_eq!(image_label(10), "system_u:object_r:cells_image_t:s0:c10");
+        assert_eq!(window_label(200), "system_u:object_r:cells_window_t:s0:c200");
+        assert_ne!(image_label(10), image_label(11));
+    }
 
     #[test]
     fn a_plain_qube_has_no_network_and_no_vmx() {
