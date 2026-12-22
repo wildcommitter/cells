@@ -72,7 +72,9 @@ is "using the key asks" "$(pgrep -a swaynag | grep -o 'Allow .*?')" "Allow cells
 touch "$XDG_RUNTIME_DIR/cells-yes"; pkill swaynag; sleep 1.5
 is "and then works, without the key in work" "$(run work 'cat ssh.out; ls ~/.ssh* 2>/dev/null | wc -l')" "*vault-key (ED25519)*0"
 run work 'echo keep > keep; echo x > /var/tmp/root' > /dev/null; is "stop" "$(timeout 60 cellctl stop work 2>&1) $(state work)" " stopped"
+cellctl set work private_gb 12 > /dev/null 2>&1
 is "home survives a restart, the root does not" "$(run work 'cat keep; ls /var/tmp/root 2>&1')" "keep*No such file*"
+is "and its private volume grew while stopped" "$(run work 'df -BG --output=size /rw | tail -1 | tr -d " G"')" "1[12]"
 # A standalone qube: QEMU boots an installer ISO into the qube's own disk; its screen is a filtered window.
 is "create a standalone qube" "$(cellctl create full --standalone --iso alpine-virt-3.25.1-x86_64.iso orange 2>&1)" "created full with id *"
 is "it starts without an agent" "$(timeout 60 cellctl start full 2>&1)" ""

@@ -28,7 +28,6 @@ use vsock::{VsockListener, VMADDR_CID_ANY};
 const QUBES: &str = "/etc/cells/qubes.d";
 const POLICY: &str = "/etc/cells/policy.d";
 const RUNTIME: &str = "/run/cells";
-const PRIVATE_SIZE: u64 = 10 << 30; // sparse
 const START_LIMIT: Duration = Duration::from_secs(30);
 const STOP_LIMIT: Duration = Duration::from_secs(20);
 
@@ -66,7 +65,7 @@ fn toml_value(key: &str, value: &str) -> Result<String> {
             "off" | "false" | "no" => Ok("false".into()),
             _ => Err(format!("{key} is on or off")),
         },
-        "memory" | "vcpus" | "disk_gb" => value.parse::<u32>().map(|n| n.to_string()).map_err(|_| format!("{key} is a number")),
+        "memory" | "vcpus" | "disk_gb" | "private_gb" => value.parse::<u32>().map(|n| n.to_string()).map_err(|_| format!("{key} is a number")),
         // An empty iso detaches it; the file name is checked when the definition is parsed.
         "iso" if value.is_empty() => Ok(String::new()),
         "iso" if value.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b)) => Ok(format!("\"{value}\"")),
@@ -154,9 +153,17 @@ impl Daemon {
         if !private.exists() {
             // Under another name until it is complete: a crash must not leave a half-made home behind.
             let new = private.with_extension("new");
-            File::create(&new).and_then(|f| f.set_len(PRIVATE_SIZE)).map_err(|e| format!("private volume: {e}"))?;
+            File::create(&new).and_then(|f| f.set_len(u64::from(qube.private_gb) << 30)).map_err(|e| format!("private volume: {e}"))?;
             run("mkfs.ext4", &["-q", "-F", "-L", "private", "-E", "lazy_itable_init=1,root_owner=0:0", &text(&new)])?;
             fs::rename(&new, &private).map_err(|e| e.to_string())?;
+        }
+        // A larger private_gb grows the volume and its file system, offline. It never shrinks.
+        let want = u64::from(qube.private_gb) << 30;
+        if fs::metadata(&private).map_err(|e| e.to_string())?.len() < want {
+            fs::OpenOptions::new().write(true).open(&private).and_then(|f| f.set_len(want)).map_err(|e| format!("private volume: {e}"))?;
+            // e2fsck exits 1 when it fixed something, which is fine before a resize.
+            let _ = Command::new("e2fsck").args(["-f", "-p", "--", &text(&private)]).status();
+            run("resize2fs", &["-f", "--", &text(&private)])?;
         }
         // Each qube's VMM runs as a user of its own, so it can open only its own disks and window socket.
         let owner = format!("{0}:{0}", user(qube.id));

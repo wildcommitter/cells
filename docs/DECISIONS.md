@@ -260,3 +260,7 @@ An OCI archive cannot hold sigstore signatures, so an update travels as a `dir:`
 `dir:` source; ours replaces that with the same rule as local storage, so an unsigned or foreign image is refused when
 it is copied in. bootc must run in install_t, which it enters when an administrator's shell or systemd starts it.
 `iso/test/update.sh out` checks it all in QEMU: unsigned refused, signed switched to, the next boot runs it, enforcing.
+
+## Growing a private volume
+`private_gb` (10 by default) sizes a qube's private volume. Raising it grows the file and its ext4 file system on the
+host, offline, at the next start (e2fsck, then resize2fs); lowering it does nothing, so no home is ever cut short.

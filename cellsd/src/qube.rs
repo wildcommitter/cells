@@ -68,11 +68,21 @@ pub struct Qube {
     /// An installer ISO in /var/lib/cells/isos, attached while set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub iso: Option<String>,
+    /// Size of a template qube's private volume (/home and /rw). It only grows: raising it takes effect at the
+    /// next start, while the qube is stopped.
+    #[serde(default = "default_private", skip_serializing_if = "is_default_private")]
+    pub private_gb: u32,
     /// Size of a standalone qube's disk, made sparse on first start.
     #[serde(default = "default_disk", skip_serializing_if = "is_default_disk")]
     pub disk_gb: u32,
 }
 
+fn default_private() -> u32 {
+    10
+}
+fn is_default_private(n: &u32) -> bool {
+    *n == default_private()
+}
 fn default_disk() -> u32 {
     64
 }
@@ -156,6 +166,9 @@ pub fn parse(name: &str, text: &str) -> Result<Qube> {
     let qube: Qube = toml::from_str(text).map_err(|e| format!("{name}: {}", e.message()))?;
     if !(FIRST_ID..=LAST_ID).contains(&qube.id) {
         return Err(format!("{name}: id must be between {FIRST_ID} and {LAST_ID}"));
+    }
+    if !(1..=1024).contains(&qube.private_gb) {
+        return Err(format!("{name}: private_gb must be 1 to 1024"));
     }
     if qube.standalone {
         if !qube.template.is_empty() || qube.disposable_template {
@@ -278,6 +291,14 @@ mod tests {
         }
         assert!(parse("qubes", &format!("{base}template = \"fedora-minimal\"\n")).is_err());
         assert!(parse("work", &format!("{WORK}iso = \"x.iso\"\n")).is_err(), "only standalone qubes boot ISOs");
+    }
+
+    #[test]
+    fn private_volumes_have_a_size() {
+        assert_eq!(parse("work", WORK).unwrap().private_gb, 10);
+        let q = parse("work", &format!("{WORK}private_gb = 40\n")).unwrap();
+        assert_eq!((q.private_gb, parse("work", &to_toml(&q)).unwrap()), (40, q.clone()));
+        assert!(parse("work", &format!("{WORK}private_gb = 0\n")).is_err());
     }
 
     #[test]
