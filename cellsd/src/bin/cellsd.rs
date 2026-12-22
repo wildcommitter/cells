@@ -170,6 +170,8 @@ impl Daemon {
         let owner = format!("{0}:{0}", user(qube.id));
         run("chown", &[&owner, "--", &root, &text(&private)])?;
         run("chmod", &["0600", "--", &root, &text(&private)])?;
+        // And in an SELinux category of its own: a second wall, should the first one fail.
+        run("chcon", &[&launch::image_label(qube.id), "--", &root, &text(&private)])?;
         if qube.network {
             let (tap, mac, ip) = (qube::tap(qube.id), qube::mac(qube.id), qube::address(qube.id).to_string());
             run("/usr/libexec/cells/net", &["attach", "cells-down", &tap, &mac, &ip, "leaf", &user(qube.id)])?;
@@ -179,6 +181,7 @@ impl Daemon {
         let socket = text(&self.paths.window(name));
         run("chgrp", &[&user(qube.id), "--", &socket])?;
         run("chmod", &["0660", "--", &socket])?;
+        run("chcon", &[&launch::window_label(qube.id), "--", &socket])?;
         let args = launch::arguments(&self.paths, name, qube, disposable).join("\n");
         let file = args_file(qube.id);
         fs::write(&file, args + "\n").map_err(|e| e.to_string())?;

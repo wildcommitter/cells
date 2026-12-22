@@ -10,6 +10,9 @@
 (typeattributeset file_type (cells_crosvm_exec_t))
 (typeattributeset exec_type (cells_crosvm_exec_t))
 (typeattributeset userns_privileged_domain (cells_crosvm_t))
+; One category per qube (s0:cID, set by /usr/libexec/cells/qube). Fedora enforces categories only on types with this
+; attribute: without it, a label with categories looks right and blocks nothing.
+(typeattributeset mcs_constrained_type (cells_crosvm_t))
 (filecon "/usr/bin/crosvm" file (system_u object_r cells_crosvm_exec_t ((s0) (s0))))
 
 (allow unconfined_t cells_crosvm_exec_t (file (getattr open read execute map)))
@@ -47,12 +50,18 @@
 (allow cells_crosvm_t syslogd_var_run_t (dir (search)))
 (allow cells_crosvm_t kernel_t (unix_dgram_socket (sendto)))
 
-; Restricted Wayland socket and logs in the session's runtime directory.
-; TODO(cellsd): give qubes their own runtime directory type and drop user_tmp_t.
+; The qube's filtered window socket, served by cells-wlproxy in the user's session. cellsd gives each socket the
+; category of its qube, so a VMM cannot reach another qube's proxy. The session's own compositor socket is
+; user_tmp_t: no rule here lets a VMM reach it.
+(type cells_window_t)
+(roletype object_r cells_window_t)
+(typeattributeset file_type (cells_window_t))
+(typeattributeset non_auth_file_type (cells_window_t))
+(typeattributeset non_security_file_type (cells_window_t))
 (allow cells_crosvm_t unconfined_t (unix_stream_socket (connectto)))
-(allow cells_crosvm_t user_tmp_t (dir (add_name getattr search write)))
-(allow cells_crosvm_t user_tmp_t (file (create map open write)))
-(allow cells_crosvm_t user_tmp_t (sock_file (write)))
+(allow cells_crosvm_t cells_window_t (sock_file (getattr write)))
+; Shared memory that arrives over that socket as an open file. No open and no create.
+(allow cells_crosvm_t user_tmp_t (file (getattr map read write)))
 
 ; Qube disks.
 (type cells_var_lib_t)
@@ -64,7 +73,15 @@
 (typeattributeset mountpoint (cells_var_lib_t))
 (filecon "/var/lib/cells(/.*)?" any (system_u object_r cells_var_lib_t ((s0) (s0))))
 (allow cells_crosvm_t cells_var_lib_t (dir (search getattr)))
-(allow cells_crosvm_t cells_var_lib_t (file (open read write getattr lock ioctl)))
+; A VMM may not touch files of cells_var_lib_t: templates, and the disks of qubes that are not running. At every start
+; the launcher relabels the qube's own disks to cells_image_t with the qube's category. A disk that was never
+; relabelled, or that restorecon reset, is therefore closed to every VMM, not open to all of them.
+(type cells_image_t)
+(roletype object_r cells_image_t)
+(typeattributeset file_type (cells_image_t))
+(typeattributeset non_auth_file_type (cells_image_t))
+(typeattributeset non_security_file_type (cells_image_t))
+(allow cells_crosvm_t cells_image_t (file (open read write getattr lock ioctl)))
 
 ; Network qubes: systemd runs a small script (unconfined_service_t), which starts crosvm.
 (allow unconfined_service_t cells_crosvm_exec_t (file (getattr open read execute map)))
@@ -92,7 +109,6 @@
 (typeattributeset non_security_file_type (cells_run_t))
 (filecon "/run/cells(/.*)?" any (system_u object_r cells_run_t ((s0) (s0))))
 (allow cells_crosvm_t cells_run_t (dir (getattr search)))
-(allow cells_crosvm_t cells_run_t (sock_file (getattr write)))
 ; Clipboard data that the host takes out of a qube travels through a pipe of cells-wlproxy.
 ; Without this SELinux drops the pipe on its way to crosvm, without a log entry.
 (allow cells_crosvm_t unconfined_t (fd (use)))

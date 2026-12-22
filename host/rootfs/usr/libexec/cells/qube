@@ -2,4 +2,9 @@
 # One argument per line, written by cellsd; the first is the program (crosvm, or QEMU for standalone qubes).
 set -euo pipefail
 mapfile -t args < "/run/cells/q$1.args"
+# crosvm gets the SELinux category of its qube; cellsd gave the qube's files the same one. If this fails, the qube does
+# not start. QEMU (standalone qubes) has no domain of its own yet: see docs/THREAT_MODEL.md.
+if [ "${args[0]}" = /usr/bin/crosvm ]; then
+  exec /usr/bin/runcon -t cells_crosvm_t -l "s0:c$1" "${args[@]}"
+fi
 exec "${args[@]}"

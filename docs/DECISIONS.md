@@ -35,8 +35,8 @@ Every device process has seccomp, no-new-privs, no capabilities and its own user
 Both tested on the real image: two sandboxed guests, no denials, and other programs still cannot create user namespaces.
 
 - SELinux: secureblue's `harden_userns` denies user namespaces outside a list of domains. `host/selinux/cells_crosvm.cil`
-  adds one domain, `cells_crosvm_t`, for /usr/bin/crosvm only. Its rules come from recorded denials. Access to
-  `user_tmp_t` is too broad and goes away when qubes have their own runtime directory.
+  adds one domain, `cells_crosvm_t`, for /usr/bin/crosvm only. Its rules come from recorded denials. A VMM
+  reaches `user_tmp_t` only as shared memory passed to it over its window socket.
 - seccomp: hardened_malloc calls getrandom, which crosvm's device filters kill. `nix/crosvm-seccomp.patch`
   allows that one call; hardened_malloc stays on. It also allows `pipe` (pipe2 was allowed already) for the GPU device:
   without it the first paste in a qube killed the device and all windows of the qube.
@@ -249,6 +249,16 @@ no new privileges, only /dev/kvm and /dev/net/tun, and the Protect* options, but
 allowed, because Mesa's software rendering (llvmpipe and softpipe alike) crashes without it.
 cells-wlproxy restricts itself with Landlock once its sockets are open: no file access at all, no new privileges.
 Not done: SELinux domains of their own for Cloud Hypervisor, QEMU and cells-wlproxy.
+
+## An SELinux category per qube
+As sVirt does for libvirt: qube ID runs as `cells_crosvm_t:s0:cID`, and cellsd gives its disks (`cells_image_t`) and
+window socket (`cells_window_t`) the same category at every start. sys-firewall has category 2; qube ids start at 10.
+One category is enough, because running qubes never share an id. `/usr/libexec/cells/qube` sets the level with runcon
+and the qube does not start if that fails.
+- Fedora checks categories only for types with the attribute `mcs_constrained_type`. Without it nothing is enforced.
+- Disks at rest are `cells_var_lib_t`, which no VMM may open, so a missing or reset label fails closed.
+- The host boot test runs a stand-in with crosvm's label, as root, against its own disk, another qube's and one at rest.
+- Not done: domains for QEMU and Cloud Hypervisor.
 
 ## Random MACs in sys-net
 Checked: the passed-through card comes up with a random address (3e:27:70:26:6b:17), not its own (52:54:00:12:34:56).

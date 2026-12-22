@@ -180,7 +180,7 @@ created bank with id 17
     <h2 id="gaps">known holes</h2>
     <ul class="gaps">
       <li>Cloud Hypervisor, QEMU and the window proxy have no SELinux domain of their own yet.</li>
-      <li>All qubes share one SELinux domain; no per-qube MCS categories yet.</li>
+      <li>Per-qube SELinux categories cover crosvm qubes only, not standalone qubes or sys-net.</li>
       <li>Weaker than Qubes in places: KVM is a bigger target than Xen. The <a href="THREAT_MODEL.html">threat model</a> lists them all.</li>
     </ul>
   </section>

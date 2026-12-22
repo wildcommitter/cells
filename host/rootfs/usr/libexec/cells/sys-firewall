@@ -1,6 +1,8 @@
 #!/usr/bin/bash
 set -euo pipefail
-exec /usr/bin/crosvm run --pivot-root /run/cells-empty --nested mode=off --cpus 1 --mem 384 --no-usb \
+# Category 2: qube ids start at 10. See docs/DECISIONS.md.
+chcon system_u:object_r:cells_image_t:s0:c2 /var/lib/cells/run/sys/sys-firewall.img
+exec /usr/bin/runcon -t cells_crosvm_t -l s0:c2 /usr/bin/crosvm run --pivot-root /run/cells-empty --nested mode=off --cpus 1 --mem 384 --no-usb \
   --net tap-name=ct-fw-up,mac=02:ce:11:00:00:02 --net tap-name=ct-fw-down,mac=02:ce:11:01:00:01 --vsock cid=1001 \
   --block path=/var/lib/cells/run/sys/sys-firewall.img --serial type=stdout,hardware=serial,num=1,console=true \
   -p "console=ttyS0 root=/dev/vda1 rw panic=-1" /usr/lib/cells/kernels/firewall
