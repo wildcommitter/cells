@@ -65,7 +65,7 @@
 
       apps.${system} = {
         build-templates = app "build-templates" ''
-          for t in fedora-minimal fedora-work fedora-dvm debian-minimal sys-net sys-firewall; do guest/build.sh "$t" "out/tpl-$t"; done
+          for t in fedora-minimal fedora-work fedora-dvm debian-minimal sys-net sys-firewall sys-bridge; do guest/build.sh "$t" "out/tpl-$t"; done
         '';
         build-host = app "build-host" ''SKIP_TEMPLATES=''${SKIP_TEMPLATES:-} host/build.sh out "''${1:-localhost/cells-host:dev}"'';
         build-iso = app "build-iso" ''

@@ -2,5 +2,13 @@
 MACAddress=02:ce:11:01:00:01
 [Network]
 Address=10.137.1.1/24
-LinkLocalAddressing=no
+Address=fdce:1102:137:1::1/64
+LinkLocalAddressing=ipv6
 IPv6AcceptRA=no
+# Qubes make their own IPv6 address (SLAAC). They do so from their MAC, and the host lets no other address through.
+IPv6SendRA=yes
+[IPv6SendRA]
+EmitDNS=no
+EmitDomains=no
+[IPv6Prefix]
+Prefix=fdce:1102:137:1::/64

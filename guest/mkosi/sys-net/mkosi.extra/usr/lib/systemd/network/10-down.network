@@ -2,5 +2,6 @@
 MACAddress=02:ce:11:00:00:01
 [Network]
 Address=10.137.0.1/24
-LinkLocalAddressing=no
+Address=fdce:1102:137::1/64
+LinkLocalAddressing=ipv6
 IPv6AcceptRA=no

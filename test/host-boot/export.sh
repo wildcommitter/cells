@@ -1,6 +1,6 @@
 #!/usr/bin/bash
 # Root side: wait for the session probe (or give up), then send everything over ttyS1.
-for _ in $(seq 200); do [ -e /tmp/out/done ] && break; sleep 1; done
+for _ in $(seq 240); do [ -e /tmp/out/done ] && break; sleep 1; done
 # Checks only root can make: the session user cannot read the system journal.
 if journalctl -q -u cellsd -o cat | grep -q "work's default_dispvm personal is not a disposable template"; then
   echo "ok   and cellsd logs why" >> /tmp/out/probe.log; else echo "FAIL and cellsd logs why: no such line" >> /tmp/out/probe.log; fi

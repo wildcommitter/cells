@@ -1,7 +1,7 @@
 //! How a qube definition becomes a crosvm command line, and which files belong to it.
 use std::path::{Path, PathBuf};
 
-use crate::qube::{address, cid, mac, tap, Qube};
+use crate::qube::{address, cid, lab_mac, lab_tap, mac, tap, Qube};
 
 pub struct Paths {
     pub templates: PathBuf,
@@ -59,7 +59,7 @@ pub const OVMF_VARS: &str = "/usr/share/edk2/ovmf/OVMF_VARS_4M.qcow2";
 
 /// SELinux labels of a crosvm qube: one category per qube, its id. The process gets the same one in
 /// /usr/libexec/cells/qube, so SELinux keeps a VMM away from every other qube's disks and window socket.
-/// Ids are unique among running qubes and start at 10; sys-firewall uses category 2.
+/// Ids are unique among running qubes and start at 10; sys-firewall uses category 2, sys-bridge 3.
 pub fn image_label(id: u8) -> String {
     format!("system_u:object_r:cells_image_t:s0:c{id}")
 }
@@ -99,6 +99,10 @@ pub fn standalone_arguments(paths: &Paths, name: &str, qube: &Qube) -> Vec<Strin
         add("-netdev", format!("tap,id=net,ifname={},script=no,downscript=no", tap(qube.id)));
         add("-device", format!("virtio-net-pci,netdev=net,mac={}", mac(qube.id)));
     }
+    if qube.bridge {
+        add("-netdev", format!("tap,id=lab,ifname={},script=no,downscript=no", lab_tap(qube.id)));
+        add("-device", format!("virtio-net-pci,netdev=lab,mac={}", lab_mac(qube.id)));
+    }
     add("-qmp", format!("unix:{},server=on,wait=off", show(&paths.qmp(qube.id))));
     args.push("-nodefaults".into());
     args.push("-no-user-config".into());
@@ -123,6 +127,11 @@ pub fn arguments(paths: &Paths, name: &str, qube: &Qube, disposable: bool) -> Ve
     if qube.network {
         add("--net", format!("tap-name={},mac={}", tap(qube.id), mac(qube.id)));
         kernel += &format!(" ip={}::10.137.1.1:255.255.255.0:{name}:eth0:off", address(qube.id));
+    }
+    if qube.bridge {
+        add("--net", format!("tap-name={},mac={}", lab_tap(qube.id), lab_mac(qube.id)));
+        // Cards are numbered in the order given here. The template asks for a lease on the one named here.
+        kernel += if qube.network { " cells.bridge=eth1" } else { " cells.bridge=eth0" };
     }
     add("--serial", "type=stdout,hardware=serial,num=1,console=true".into());
     add("-p", kernel);
@@ -160,6 +169,19 @@ mod tests {
         assert!(args.starts_with("/usr/bin/qemu-kvm ") && args.contains("-cpu host,-vmx,-svm"));
         assert!(args.contains("/var/lib/cells/isos/a.iso,media=cdrom") && args.contains("-sandbox on"));
         assert!(!args.contains("-netdev"));
+    }
+
+    #[test]
+    fn the_lab_card_comes_after_the_network_card() {
+        let text = "id = 12\ntemplate = \"t\"\nlabel = \"red\"\nbridge = true\n";
+        let alone = arguments(&Paths::default(), "lab", &parse("lab", text).unwrap(), false).join(" ");
+        assert!(alone.contains("tap-name=ct-b12,mac=02:ce:11:02:00:0c") && alone.contains("cells.bridge=eth0"));
+        assert!(!alone.contains("ct-q12") && !alone.contains(" ip="));
+        let both = arguments(&Paths::default(), "lab", &parse("lab", &format!("{text}network = true\n")).unwrap(), false).join(" ");
+        assert!(both.find("ct-q12").unwrap() < both.find("ct-b12").unwrap() && both.contains("cells.bridge=eth1"));
+        let full = parse("full", "id = 20\nlabel = \"red\"\nstandalone = true\nbridge = true\n").unwrap();
+        let full = standalone_arguments(&Paths::default(), "full", &full).join(" ");
+        assert!(full.contains("ifname=ct-b20,") && full.contains("netdev=lab,mac=02:ce:11:02:00:14") && !full.contains("ct-q20"));
     }
 
     #[test]

@@ -4,8 +4,8 @@ Type=ether
 MACAddress=!02:ce:11:00:00:01
 [Network]
 DHCP=ipv4
-LinkLocalAddressing=no
-IPv6AcceptRA=no
+LinkLocalAddressing=ipv6
+IPv6AcceptRA=yes
 LLMNR=no
 MulticastDNS=no
 [DHCPv4]

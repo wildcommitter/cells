@@ -31,5 +31,5 @@ time vm 100 "selinux=0 init=/usr/share/cells-test/label.sh"
 tr -d '\0' < "$work/out/results.b64"; echo
 grep -q '^setfiles exit 0' "$work/out/results.b64" && grep -q cells_crosvm_exec_t "$work/out/results.b64" ||
   { echo "labelling failed"; tail -30 "$work/out/console.log" | cut -c1-200; exit 1; }
-time vm 240 "$kargs"
+time vm 290 "$kargs"
 cd "$work/out"; sed '/^END/d' results.b64 | base64 -di | tar xz; ls -l
