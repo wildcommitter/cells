@@ -28,6 +28,19 @@ check "and pci-stub took it there, before the switch to the real root" "$([ -n "
 # Confined base services that may write any ordinary file (non_security_file_type) may not write a qube's disk.
 disk=$(stat -c %C /var/lib/cells/private/work.img)
 check "abrt and chronyc may not write a qube's disk" "$(allowed system_u:system_r:abrt_dump_oops_t:s0 "$disk" file write) $(allowed system_u:system_r:chronyc_t:s0 "$disk" file write)" "no no"
+# The input proxy: Shift presses on sys-usb's keyboard (run.sh injects them) reach the host's virtual keyboard, and
+# cellsd logged the refused mouse.
+kbd=$(for d in /sys/class/input/event*; do grep -q '^cells sys-usb keyboard' $d/device/name 2>/dev/null && basename $d; done | head -1)
+shifts=$([ -n "$kbd" ] && timeout 6 python3 -Ic 'import struct,sys
+n=0
+with open(sys.argv[1],"rb") as f:
+    while True:
+        e=f.read(24)
+        if len(e)<24: break
+        t,c,v=struct.unpack("HHi",e[16:])
+        if t==1 and c==42: n+=1; print(n,flush=True)' /dev/input/$kbd | tail -1)
+check "keys pressed on sys-usb's keyboard reach the desktop" "$([ "${shifts:-0}" -gt 0 ] && echo yes)" yes
+check "cellsd refused the mouse, as input.conf says" "$(journalctl -b -u cellsd -o cat | grep -q 'input: a mouse from sys-usb: refused' && echo yes)" yes
 mkdir -p /run/results; cp /tmp/out/* /run/results/ 2>/dev/null
 cd /run/results || exit 1
 { getenforce; cat /proc/cmdline; for m in kvm_intel kvm_amd; do cat /sys/module/$m/parameters/nested 2>/dev/null; done; uptime; systemctl --failed --no-legend; } > host.txt

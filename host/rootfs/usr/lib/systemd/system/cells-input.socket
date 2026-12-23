@@ -1,0 +1,8 @@
+[Unit]
+Description=USB input proxy: sys-usb's keyboards and mice, for the desktop
+[Socket]
+# cellsd (root) connects and passes sys-usb's input stream; nobody else may.
+ListenStream=/run/cells/input.sock
+SocketMode=0600
+[Install]
+WantedBy=sockets.target

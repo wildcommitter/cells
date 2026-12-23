@@ -28,3 +28,4 @@ QEMU cannot test these. Check them on the machine before trusting it.
       `journalctl -b -k | grep usb-claim` shows it handed to pci-stub in the initramfs.
 - [ ] `cellctl usb list` shows a stick plugged into it; the tray icon lists it; attach it to a qube, read a file, detach.
 - [ ] The keyboard still works on the host.
+- [ ] A USB keyboard plugged into sys-usb's controller asks once, then types on the desktop; a mouse there works at once.

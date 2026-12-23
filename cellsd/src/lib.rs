@@ -3,6 +3,7 @@ pub mod apps;
 pub mod broker;
 pub mod control;
 pub mod files;
+pub mod input;
 pub mod policy;
 pub mod launch;
 pub mod qube;

@@ -69,7 +69,8 @@ read the clipboard of other qubes, or use another qube's services without permis
 4. The private signing key has no password, and lives on the build machine.
 5. sys-usb's controllers leave the host at the end of the initramfs, once the root file system is unlocked, not when
    the bus is scanned: a USB keyboard or token on them must answer the unlock prompt. A device plugged in at boot
-   meets the host's USB stack until then. And there is no USB input proxy: keyboards stay on the host.
+   meets the host's USB stack until then. Keyboards and mice on them reach the desktop through the input proxy
+   (DECISIONS.md): a new keyboard asks first, but once allowed it types like any other.
 6. A qube's sound backend (vhost-device-sound) reaches the desktop's PipeWire as an ordinary client, through a relay:
    if a qube took it over, it could record from the microphone and other programs' audio, as Qubes' audio daemon
    could. It has its own user, SELinux domain and category, no network, and no microphone stream unless the qube

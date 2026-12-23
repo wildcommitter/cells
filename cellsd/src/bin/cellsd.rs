@@ -2,7 +2,7 @@
 use std::{
     collections::HashMap,
     fs::{self, File},
-    io::{self, BufReader, Read, Write},
+    io::{self, BufRead, BufReader, Read, Write},
     os::unix::{
         fs::{FileTypeExt, PermissionsExt},
         net::{UnixListener, UnixStream},
@@ -17,6 +17,7 @@ use std::{
 use cells::{
     broker,
     control::{self, SOCKET},
+    input::{self, Kind},
     launch::{self, Paths},
     policy::{Policy, NEW_DISPOSABLE},
     qube::{self, Qube, Result, DISPOSABLE_IDS},
@@ -29,6 +30,9 @@ use vsock::{VsockListener, VMADDR_CID_ANY};
 const QUBES: &str = "/etc/cells/qubes.d";
 const POLICY: &str = "/etc/cells/policy.d";
 const RUNTIME: &str = "/run/cells";
+const INPUT_SOCKET: &str = "/run/cells/input.sock";
+const INPUT_ASK_SOCKET: &str = "/run/cells/input-ask.sock";
+const INPUT_CONF: &str = "/etc/cells/input.conf";
 const START_LIMIT: Duration = Duration::from_secs(30);
 const STOP_LIMIT: Duration = Duration::from_secs(20);
 
@@ -411,6 +415,57 @@ impl Daemon {
         broker::serve(socket, service, "host")
     }
 
+    /// The USB input proxy (cells::input): while sys-usb runs, its input stream goes, unread, to cells-input.
+    fn input_loop(&self) {
+        let mut said = String::new();
+        loop {
+            let result = self.sys_usb("cells.InputEvents").and_then(|mut from| {
+                let mut to = UnixStream::connect(INPUT_SOCKET).map_err(|e| format!("cells-input: {e}"))?;
+                eprintln!("input: forwarding sys-usb's keyboards and mice");
+                said.clear();
+                io::copy(&mut from, &mut to).map(|_| ()).map_err(|e| e.to_string())
+            });
+            if let Err(e) = result {
+                if e != said {
+                    eprintln!("input: {e}; trying again");
+                    said = e;
+                }
+            }
+            thread::sleep(Duration::from_secs(3));
+        }
+    }
+
+    /// cells-input asks before it uses a new device: input.conf, or the owner's answer. Only its user can connect
+    /// (the socket's group); it says only a kind, and hears yes or no.
+    fn input_ask_loop(&self) {
+        let _ = fs::remove_file(INPUT_ASK_SOCKET);
+        let listener = match UnixListener::bind(INPUT_ASK_SOCKET) {
+            Ok(l) => l,
+            Err(e) => return eprintln!("input: {INPUT_ASK_SOCKET}: {e}"),
+        };
+        if let Err(e) = run("chgrp", &["cells-input", "--", INPUT_ASK_SOCKET]).and_then(|()| run("chmod", &["0660", "--", INPUT_ASK_SOCKET])) {
+            return eprintln!("input: {e}");
+        }
+        for connection in listener.incoming().flatten() {
+            let mut connection = connection;
+            let _ = connection.set_read_timeout(Some(Duration::from_secs(5)));
+            let mut line = String::new();
+            let _ = BufReader::new((&connection).take(16)).read_line(&mut line);
+            let kind = [Kind::Keyboard, Kind::Mouse, Kind::Tablet].into_iter().find(|k| k.word() == line.trim());
+            let yes = kind.is_some_and(|kind| {
+                let conf = fs::read_to_string(INPUT_CONF).unwrap_or_default();
+                let yes = match input::decision(&conf, kind) {
+                    "allow" => true,
+                    "ask" => self.ask_session(&["ask", kind.service(), "sys-usb", "host"]).is_ok_and(|a| a.get(1).is_some_and(|w| w == "yes")),
+                    _ => false,
+                };
+                eprintln!("input: a {} from sys-usb: {}", kind.word(), if yes { "allowed" } else { "refused" });
+                yes
+            });
+            let _ = connection.write_all(if yes { b"yes\n" } else { b"no\n" });
+        }
+    }
+
     /// sys-usb's devices, checked and cleaned (cells::usb), with the qube each is lent to.
     fn usb_list(&self) -> Result<String> {
         let mut text = String::new();
@@ -786,6 +841,9 @@ fn main() {
     });
     let firewall = daemon.clone();
     thread::spawn(move || firewall.firewall_loop());
+    let (forward, ask) = (daemon.clone(), daemon.clone());
+    thread::spawn(move || forward.input_loop());
+    thread::spawn(move || ask.input_ask_loop());
     let (control, guests) = match listen().and_then(|c| Ok((c, VsockListener::bind_with_cid_port(VMADDR_CID_ANY, HOST_PORT)?))) {
         Ok(both) => both,
         Err(e) => {

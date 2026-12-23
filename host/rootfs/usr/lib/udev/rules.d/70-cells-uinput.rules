@@ -1,0 +1,2 @@
+# Only the USB input proxy's host side may make input devices (cells-input.service, user cells-input).
+KERNEL=="uinput", SUBSYSTEM=="misc", GROUP="cells-input", MODE="0660", OPTIONS+="static_node=uinput"

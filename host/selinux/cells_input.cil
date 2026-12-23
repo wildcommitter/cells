@@ -1,0 +1,31 @@
+; Domain for cells-input, the host side of the USB input proxy (cells-input.service). It parses what sys-usb sends and
+; makes input devices with /dev/uinput; nothing else.
+(type cells_input_t)
+(type cells_input_exec_t)
+(roletype object_r cells_input_exec_t)
+(roletype system_r cells_input_t)
+(typeattributeset domain (cells_input_t))
+(typeattributeset file_type (cells_input_exec_t))
+(typeattributeset exec_type (cells_input_exec_t))
+(filecon "/usr/bin/cells-input" file (system_u object_r cells_input_exec_t ((s0) (s0))))
+
+(allow init_t cells_input_exec_t (file (getattr open read execute map)))
+(allow init_t cells_input_t (process (transition signal sigkill signull getattr siginh)))
+(allow init_t cells_input_t (process2 (nnp_transition nosuid_transition)))
+(allow cells_input_t cells_input_exec_t (file (entrypoint getattr open read execute map)))
+(typetransition init_t cells_input_exec_t process cells_input_t)
+; Its stdout and stderr: a stream to the journal.
+(allow cells_input_t init_t (unix_stream_socket (getattr read write)))
+
+; The listening socket: systemd makes it for cells-input.socket with the service's own label, and passes it on.
+(allow init_t cells_input_t (unix_stream_socket (create bind listen getattr setattr setopt ioctl read write)))
+; Its file, /run/cells/input.sock.
+(allow init_t cells_run_t (dir (search write add_name remove_name)))
+(allow init_t cells_run_t (sock_file (create getattr setattr unlink write)))
+(allow cells_input_t self (unix_stream_socket (accept listen getattr setopt read write)))
+; /dev/uinput.
+(allow cells_input_t event_device_t (chr_file (getattr ioctl open read write)))
+; cellsd's question socket, /run/cells/input-ask.sock.
+(allow cells_input_t cells_run_t (dir (search)))
+(allow cells_input_t cells_run_t (sock_file (getattr write)))
+(allow cells_input_t unconfined_service_t (unix_stream_socket (connectto)))

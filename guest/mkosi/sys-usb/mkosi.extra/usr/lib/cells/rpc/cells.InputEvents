@@ -1,0 +1,4 @@
+#!/bin/sh
+# sys-usb's keyboards, mice and tablets, as fixed-size records for the host (cells::input). The host checks them all.
+[ "$CELLS_SOURCE" = host ] || exit 1
+exec cells-agent input-events

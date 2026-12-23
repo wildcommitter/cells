@@ -28,6 +28,7 @@ vm() { # vm TIMEOUT KARGS
     -kernel "$work/vmlinuz" -initrd "$work/initramfs.img" -append "root=/dev/vda rw console=ttyS0 $2" \
     -drive file="$work/root.img",format=raw,if=virtio,cache=unsafe -device virtio-vga-gl -display egl-headless \
     -device qemu-xhci,id=usbtest -drive if=none,id=stick,format=raw,file="$work/stick.img" -device usb-storage,bus=usbtest.0,drive=stick \
+    -device usb-kbd,bus=usbtest.0,id=cellskbd -device usb-mouse,bus=usbtest.0,id=cellsmouse -qmp unix:"$work/qmp.sock",server=on,wait=off \
     -device virtio-rng-pci -serial file:"$work/out/console.log" -serial file:"$work/out/results.b64" || echo "vm exit $?"
 }
 # A rootless build cannot store SELinux labels: label the disk from inside a VM first.
@@ -35,5 +36,8 @@ time vm 100 "selinux=0 init=/usr/share/cells-test/label.sh"
 tr -d '\0' < "$work/out/results.b64"; echo
 grep -q '^setfiles exit 0' "$work/out/results.b64" && grep -q cells_crosvm_exec_t "$work/out/results.b64" ||
   { echo "labelling failed"; tail -30 "$work/out/console.log" | cut -c1-200; exit 1; }
+# A key on sys-usb's keyboard every two seconds, for the input proxy (export.sh).
+"$here/inject-keys.py" "$work/qmp.sock" 2> "$work/inject.log" & injector=$!
 time vm 420 "$kargs"
+kill $injector 2>/dev/null || true
 cd "$work/out"; sed '/^END/d' results.b64 | base64 -di | tar xz; ls -l

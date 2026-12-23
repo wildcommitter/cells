@@ -352,6 +352,21 @@ at normal priority. The qube's user is in group audio: its session has no seat t
 gives the test desktop a null sink, plays noise in personal once its PipeWire has an output, and checks that the
 stream runs in the desktop's PipeWire.
 
+## USB input proxy
+Keyboards, mice and tablets on sys-usb's controllers work on the host desktop, as Qubes' input proxy does it.
+sys-usb's kernel has HID and evdev for this, and no other class drivers. Its agent (`cells-agent input-events`, as
+`cells.InputEvents`) grabs each such device and sends fixed 16-byte records: device added with its kind, event, removed
+(`cells::input`); tablets are scaled to one range there. cellsd passes the stream, unread, to `cells-input`, which
+systemd starts for it (`cells-input.socket`): user `cells-input`, no network, only /dev/uinput (a udev rule gives it
+that group), its own SELinux domain. It checks every record: a keyboard sends only keys 1 to 248, a mouse only its
+buttons, motion and wheels, a tablet only X, Y and buttons, values clamped, at most 2000 events a second per device.
+Before it uses a new device it asks cellsd through a socket only its group can reach; cellsd answers from
+`/etc/cells/input.conf`: `keyboard = ask` (the host's prompt, as the owner chose: a fake keyboard can type commands),
+`mouse = allow`, `tablet = allow`. The host test gives sys-usb's controller an emulated keyboard and mouse, allows the
+keyboard and refuses the mouse in its input.conf (so no prompt meets the probe's other questions), and checks that
+Shift presses injected through QEMU reach the host's virtual keyboard. A socket unit's listening socket gets its
+service's SELinux label, so systemd (`init_t`) must be allowed to make it and its file in /run/cells.
+
 ## Random MACs in sys-net
 Checked: the passed-through card comes up with a random address (3e:27:70:26:6b:17), not its own (52:54:00:12:34:56).
 sys-net logs both at boot.

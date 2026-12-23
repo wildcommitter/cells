@@ -136,6 +136,10 @@ timeout 60 cellctl stop personal > /dev/null 2>&1
 # sys-usb: the test VM's USB controller belongs to it; the stick is lent to work over USB/IP and comes back.
 usb() { cellctl usb list 2>&1 | awk -F'\t' '/HARDDRIVE/ {print $'"$1"'}'; }
 for _ in $(seq 90); do [ -n "$(usb 1)" ] && break; sleep 1; done
+# The input proxy (input.conf here: keyboard allow, mouse deny): sys-usb's keyboard becomes one on the desktop.
+for _ in $(seq 60); do grep -q 'cells sys-usb keyboard' /proc/bus/input/devices && break; sleep 1; done
+is "a keyboard on sys-usb's controller works on the desktop" "$(grep -c 'N: Name="cells sys-usb keyboard' /proc/bus/input/devices)" 1
+is "and a refused mouse does not" "$(grep -c 'N: Name="cells sys-usb mouse' /proc/bus/input/devices)" 0
 is "sys-usb lists the stick, lent to nobody" "$(usb 3) $(usb 4)" "*USB HARDDRIVE -"
 is "the host itself never holds it" "$(cat /sys/bus/usb/devices/*/product 2>/dev/null | grep -c HARDDRIVE)" "0"
 bus=$(usb 1)

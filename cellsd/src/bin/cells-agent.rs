@@ -16,7 +16,7 @@ use std::{
     io::{self, Read, Write},
     os::{
         fd::{AsFd, OwnedFd},
-        unix::{net::UnixStream, process::CommandExt},
+        unix::{fs::OpenOptionsExt, net::UnixStream, process::CommandExt},
     },
     path::{Path, PathBuf},
     process::{exit, Command, Stdio},
@@ -47,6 +47,8 @@ fn main() {
         ["mount", qube, "--read-only"] => mount(qube, true),
         ["ssh-proxy", qube] => ssh_proxy(qube),
         ["forward-unix", path] => forward_unix(path),
+        // sys-usb only (cells.InputEvents): its keyboards, mice and tablets, for the host desktop (cells::input).
+        ["input-events"] => input_events(),
         _ => {
             eprintln!("usage: cells-agent serve | call SERVICE TARGET [CMD...] | copy TARGET FILE... | receive\n       | open FILE | open-url URL | mount QUBE [--read-only] | ssh-proxy QUBE | forward-unix PATH");
             exit(2);
@@ -236,4 +238,105 @@ fn mount(qube: &str, read_only: bool) -> io::Result<()> {
     }
     eprintln!("cells-agent: {qube}'s shared folder is at {}; unmount with fusermount3 -u", point.display());
     Ok(())
+}
+
+/// sys-usb's keyboards, mice and tablets as cells::input records on stdout, for the host's cells-input. Each device is
+/// grabbed, so nothing in sys-usb reads it too, and tablets are scaled to 0..=ABS_MAX. Checked every second for new
+/// ones; at most 16 at a time.
+fn input_events() -> io::Result<()> {
+    use cells::input::{Kind, Record, ABS_MAX, ADD, EVENT, EV_ABS, REMOVE};
+    use std::{collections::HashMap, os::fd::AsRawFd, time::{Duration, Instant}};
+
+    // <linux/input.h>: EVIOCGBIT(ev, len), EVIOCGABS(axis), EVIOCGRAB.
+    let ioc_read = |nr: u64, size: u64| (2u64 << 30) | (size << 16) | (0x45 << 8) | nr;
+    let bits = |fd: i32, ev: u64| -> [u8; 96] {
+        let mut b = [0u8; 96];
+        unsafe { libc::ioctl(fd, ioc_read(0x20 + ev, 96) as _, b.as_mut_ptr()) };
+        b
+    };
+    let has = |b: &[u8; 96], n: usize| b[n / 8] >> (n % 8) & 1 == 1;
+    let classify = |fd: i32| -> Option<Kind> {
+        let (keys, rels, abses) = (bits(fd, 1), bits(fd, 2), bits(fd, 3));
+        if has(&keys, 30) && has(&keys, 44) && has(&keys, 57) {
+            Some(Kind::Keyboard) // KEY_A, KEY_Z, KEY_SPACE
+        } else if has(&rels, 0) && has(&rels, 1) && has(&keys, 0x110) {
+            Some(Kind::Mouse) // REL_X, REL_Y, BTN_LEFT
+        } else if has(&abses, 0) && has(&abses, 1) && (has(&keys, 0x110) || has(&keys, 0x14a)) {
+            Some(Kind::Tablet) // ABS_X, ABS_Y, BTN_LEFT or BTN_TOUCH
+        } else {
+            None
+        }
+    };
+    let range = |fd: i32, axis: u64| -> (i32, i32) {
+        let mut info = [0i32; 6]; // value, minimum, maximum, fuzz, flat, resolution
+        unsafe { libc::ioctl(fd, ioc_read(0x40 + axis, 24) as _, info.as_mut_ptr()) };
+        (info[1], info[2].max(info[1] + 1))
+    };
+    struct Device {
+        file: fs::File,
+        id: u8,
+        ranges: [(i32, i32); 2],
+    }
+    let mut devices: HashMap<PathBuf, Device> = HashMap::new();
+    let mut next = 0u8;
+    let mut out = io::stdout().lock();
+    let mut scanned = Instant::now() - Duration::from_secs(10);
+    loop {
+        if scanned.elapsed() >= Duration::from_secs(1) {
+            scanned = Instant::now();
+            for entry in fs::read_dir("/dev/input")?.flatten() {
+                let path = entry.path();
+                let name = entry.file_name();
+                if !name.to_string_lossy().starts_with("event") || devices.contains_key(&path) || devices.len() >= 16 {
+                    continue;
+                }
+                let Ok(file) = fs::OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK).open(&path) else { continue };
+                let fd = file.as_raw_fd();
+                let Some(kind) = classify(fd) else { continue };
+                // EVIOCGRAB: this proxy alone gets its events.
+                unsafe { libc::ioctl(fd, ((1u64 << 30) | (4 << 16) | (0x45 << 8) | 0x90) as _, 1i32) };
+                let ranges = [range(fd, 0), range(fd, 1)];
+                let id = next;
+                next = next.wrapping_add(1);
+                out.write_all(&Record { op: ADD, device: id, kind: kind as u8, kind_type: 0, code: 0, value: 0 }.encode())?;
+                devices.insert(path, Device { file, id, ranges });
+            }
+            out.flush()?;
+        }
+        let paths: Vec<PathBuf> = devices.keys().cloned().collect();
+        let mut fds: Vec<libc::pollfd> =
+            paths.iter().map(|p| libc::pollfd { fd: devices[p].file.as_raw_fd(), events: libc::POLLIN, revents: 0 }).collect();
+        unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as _, 500) };
+        for (path, fd) in paths.iter().zip(&fds) {
+            if fd.revents == 0 {
+                continue;
+            }
+            let device = devices.get_mut(path).expect("listed");
+            let mut buffer = [0u8; 24 * 64];
+            match device.file.read(&mut buffer) {
+                Ok(n) if n > 0 => {
+                    // struct input_event: time (16 bytes), type, code, value.
+                    // chunks_exact, not as_chunks: the guests' toolchain does not have it yet.
+                    #[allow(clippy::chunks_exact_to_as_chunks)]
+                    for e in buffer[..n].chunks_exact(24) {
+                        let kind_type = u16::from_ne_bytes([e[16], e[17]]);
+                        let code = u16::from_ne_bytes([e[18], e[19]]);
+                        let mut value = i32::from_ne_bytes([e[20], e[21], e[22], e[23]]);
+                        if kind_type == EV_ABS && code < 2 {
+                            let (lo, hi) = device.ranges[code as usize];
+                            value = ((value.clamp(lo, hi) - lo) as i64 * ABS_MAX as i64 / (hi - lo) as i64) as i32;
+                        }
+                        out.write_all(&Record { op: EVENT, device: device.id, kind: 0, kind_type, code, value }.encode())?;
+                    }
+                }
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => {}
+                _ => {
+                    let id = device.id;
+                    devices.remove(path);
+                    out.write_all(&Record { op: REMOVE, device: id, kind: 0, kind_type: 0, code: 0, value: 0 }.encode())?;
+                }
+            }
+        }
+        out.flush()?;
+    }
 }
