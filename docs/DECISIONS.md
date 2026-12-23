@@ -293,6 +293,8 @@ cells-qube@ and cells-sys@: no @clock, @cpu-emulation, @debug, @module, @obsolet
 native architecture only, no writable executable memory, no realtime, no setuid files, only Unix, IP, netlink and
 vsock sockets. systemd's Protect* options are not used on qubes: they add mounts, which minijail cannot bind into
 its jails, and the kernel refuses a fresh /proc while parts of /proc are mounted over. SDL in standalone qubes draws in
+Until 2026-12-23 the network qubes' unit (cells-sys@) had these lines after its [Install] header, where systemd
+ignores them, so sys-net, sys-firewall and sys-usb ran without them; the host test now checks that they apply.
 Standalone qubes run in cells-standalone@ instead: QEMU needs no namespaces or capabilities, so it gets no capabilities,
 no new privileges, only /dev/kvm and /dev/net/tun, and the Protect* options, but writable executable memory stays
 allowed, because Mesa's software rendering (llvmpipe and softpipe alike) crashes without it.

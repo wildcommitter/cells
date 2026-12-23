@@ -78,6 +78,7 @@ is "as a user of its own per qube, at its qube's category" "$(ps -eo user:20=,la
 is "and under a seccomp filter" "$(awk '/^Seccomp:/ {print $2}' /proc/$(pgrep -o -x cells-wlproxy)/status)" "2"
 is "sys-net and sys-usb run at categories of their own" "$(ps -eo label=,comm= | awk '$2 ~ /^cloud-hyper/ {print $1}' | cut -d: -f4- | sort | tr '
 ' ' ')" "s0:c4 s0:c5 "
+is "network qubes' VMMs run under systemd's filters" "$(systemctl show -p MemoryDenyWriteExecute --value cells-sys@sys-firewall cells-sys@sys-net cells-sys@sys-usb | tr -s '\n' ' ')" "yes yes yes "
 is "Cloud Hypervisor runs in its own SELinux domain" "$(ps -eo label=,comm= | awk '$2 ~ /^cloud-hyper/ {print $1}' | cut -d: -f3 | sort -u)" "cells_ch_t"
 # Shared folders: personal shares read and write, vault read only, deb not at all (no rule).
 run personal 'mkdir -p Shared; echo from-personal > Shared/note' > /dev/null; run vault 'mkdir -p Shared; echo from-vault > Shared/note' > /dev/null
