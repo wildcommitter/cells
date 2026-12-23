@@ -69,7 +69,12 @@ tables and disconnects a client on anything unknown or malformed. Tested in seco
   to the session's other sockets. Once its sockets are open it also installs a seccomp allowlist for all its threads
   (`wlproxy/src/seccomp.rs`): other calls fail with EPERM, and a call from another architecture ends it. The list
   came from a host test with the filter only logging; the one call it found, ioctl(FIONBIO) in the clipboard, became
-  fcntl, so no ioctl is allowed. Not done: its own user. It runs as the session user.
+  fcntl, so no ioctl is allowed.
+- It runs as a service, `cells-wlproxy@ID`, not in the desktop session: a dynamic user of its own per qube
+  (`User=cells-wlID`; without a name per qube systemd gives every proxy the same one), the qube's category, no
+  network and no capabilities. cells-wlctx stays in the session: it registers niri's restricted socket for the
+  qube at `/run/cells/windows/NAME.up` and holds it open while the qube runs. That socket is `cells_compositor_t`,
+  which only the proxy may use, so a VMM cannot reach niri past it. cellsd starts and stops the service.
 - Popups and subsurfaces carry no label of their own.
 
 ## Guest kernel: own config on the latest stable kernel
@@ -92,7 +97,8 @@ about its name both open correctly labelled windows on niri. The nested check ra
 nesting off, visible with it on. Owed from phase 1: cells-wlproxy and crosvm's main process need their own users and
 confinement (planned with cellsd), and the bootc install path is untested (phase 4).
 Since then: crosvm's main process runs as the qube's own user, in its own SELinux domain and category; cells-wlproxy
-has its own SELinux domain and Landlock, but still the session user; installs and updates are tested (`iso/test`).
+has its own SELinux domain, Landlock, a seccomp filter and a user of its own; installs and updates are tested
+(`iso/test`).
 
 ## Qube network
 `sys-net` (owns the network cards) - `sys-firewall` - app qubes. The host only switches frames.

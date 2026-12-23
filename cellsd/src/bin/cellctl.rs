@@ -256,8 +256,9 @@ fn runtime() -> io::Result<String> {
     env::var("XDG_RUNTIME_DIR").map_err(io::Error::other)
 }
 
+/// Made by the qube's proxy, which runs as a service of its own (cells-wlproxy@.service).
 fn clipboard_socket(name: &str) -> io::Result<String> {
-    Ok(format!("{}/cells-{name}.clipboard", runtime()?))
+    Ok(format!("/run/cells/windows/{name}.clipboard"))
 }
 
 /// The qube of the focused window. The host sets app_ids, so a qube cannot pass for another.
@@ -326,23 +327,22 @@ fn keep_session() -> io::Result<()> {
 fn session(windows: &mut HashMap<String, Child>) -> io::Result<()> {
     let (mut reader, mut socket) = request(&["session"])?;
     eprintln!("cellctl: session open");
-    let runtime = runtime()?;
     while let Some(words) = control::receive(&mut reader)? {
         let words: Vec<&str> = words.iter().map(String::as_str).collect();
-        let sockets = |name: &str| (format!("{runtime}/cells-{name}"), format!("/run/cells/windows/{name}"));
+        // niri's restricted socket for the qube. Its proxy runs as a service of its own (cellsd starts it) and is the
+        // only one that may connect; cells-wlctx stays here, holding the socket open, as long as the qube runs.
+        let up = |name: &str| format!("/run/cells/windows/{name}.up");
         match words[..] {
             ["window", name] if valid_name(name) => {
-                let (up, down) = sockets(name);
-                let _ = (std::fs::remove_file(&up), std::fs::remove_file(&down));
-                let child = Command::new("cells-wlctx").args([&up, name, "cells-wlproxy", &down, &up, name, &clipboard_socket(name)?]).spawn()?;
+                let _ = std::fs::remove_file(up(name));
+                let child = Command::new("cells-wlctx").args([&up(name), name, "sleep", "infinity"]).spawn()?;
                 windows.insert(name.into(), child);
-                let ready = wait_for(Path::new(&down));
+                let ready = wait_for(Path::new(&up(name)));
                 control::send(&mut socket, if ready { &["ok"] } else { &["error", "the window channel did not open"] })?;
             }
             ["close", name] => {
                 if let Some(mut child) = windows.remove(name) {
-                    let (up, down) = sockets(name);
-                    let _ = (child.kill(), child.wait(), std::fs::remove_file(up), std::fs::remove_file(down));
+                    let _ = (child.kill(), child.wait(), std::fs::remove_file(up(name)));
                 }
                 control::send(&mut socket, &["ok"])?;
             }
@@ -356,7 +356,7 @@ fn session(windows: &mut HashMap<String, Child>) -> io::Result<()> {
     Ok(())
 }
 
-/// The proxy makes the socket once niri answers. Right after login niri can be slow: 5 s was seen to be too short.
+/// cells-wlctx makes the socket once niri answers. Right after login niri can be slow: 5 s was seen to be too short.
 fn wait_for(path: &Path) -> bool {
     let deadline = Instant::now() + Duration::from_secs(15);
     while !path.exists() && Instant::now() < deadline {

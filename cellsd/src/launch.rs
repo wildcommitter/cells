@@ -52,6 +52,13 @@ impl Paths {
     pub fn window(&self, name: &str) -> PathBuf {
         self.windows.join(name)
     }
+    /// The restricted socket that cells-wlctx registers with niri for the qube. Only its proxy may connect to it.
+    pub fn compositor(&self, name: &str) -> PathBuf {
+        self.windows.join(format!("{name}.up"))
+    }
+    pub fn clipboard(&self, name: &str) -> PathBuf {
+        self.windows.join(format!("{name}.clipboard"))
+    }
 }
 
 pub const OVMF_CODE: &str = "/usr/share/edk2/ovmf/OVMF_CODE_4M.qcow2";
@@ -65,6 +72,11 @@ pub fn image_label(id: u8) -> String {
 }
 pub fn window_label(id: u8) -> String {
     format!("system_u:object_r:cells_window_t:s0:c{id}")
+}
+/// niri's restricted socket for the qube: a type of its own, so that the qube's VMM, which may use its window
+/// socket, cannot reach niri past the proxy.
+pub fn compositor_label(id: u8) -> String {
+    format!("system_u:object_r:cells_compositor_t:s0:c{id}")
 }
 
 /// A standalone qube: QEMU, because crosvm boots neither ISOs nor UEFI installers. Its screen is QEMU's SDL
@@ -151,6 +163,10 @@ mod tests {
         assert_eq!(image_label(10), "system_u:object_r:cells_image_t:s0:c10");
         assert_eq!(window_label(200), "system_u:object_r:cells_window_t:s0:c200");
         assert_ne!(image_label(10), image_label(11));
+        assert_eq!(compositor_label(12), "system_u:object_r:cells_compositor_t:s0:c12");
+        let paths = Paths::default();
+        assert_eq!(paths.compositor("work"), Path::new("/run/cells/windows/work.up"));
+        assert_eq!(paths.clipboard("work"), Path::new("/run/cells/windows/work.clipboard"));
     }
 
     #[test]

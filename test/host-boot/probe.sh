@@ -15,7 +15,7 @@ for _ in $(seq 100); do cellctl list > /dev/null 2>&1 && break; sleep 0.1; done
 s=$(date +%s%N); is "a command runs in work, which starts by itself" "$(run work 'uname -n; id -un')" $'work\nuser'
 echo "     work answered after $((($(date +%s%N) - s) / 1000000)) ms"
 owner() { stat -c %U "$1"; }
-is "each qube's files and VMM belong to its own host user" "$(owner /var/lib/cells/private/work.img) $(owner /var/lib/cells/run/work.img) $(owner /run/cells/windows/work) $(ps -o user= -C crosvm | sort -u | tr '\n' ' ')" "cells-q10 cells-q10 tester cells cells-q10 "
+is "each qube's files and VMM belong to its own host user" "$(owner /var/lib/cells/private/work.img) $(owner /var/lib/cells/run/work.img) $(owner /run/cells/windows/work) $(ps -o user= -C crosvm | sort -u | tr '\n' ' ')" "cells-q10 cells-q10 cells-wl10 cells cells-q10 "
 is "and nobody else can read them" "$(stat -c %a /var/lib/cells/private/work.img) $(stat -c '%a %G' /run/cells/windows/work)" "600 660 cells-q10"
 level() { ps -o label= -p "$(pgrep -o -u "$1" -x crosvm)"; }
 is "work's VMM runs in its own SELinux category" "$(level cells-q10)" "system_u:system_r:cells_crosvm_t:s0:c10"
@@ -73,6 +73,7 @@ niri msg action close-window --id "$(niri msg --json windows | jq -r 'first(.[] 
 for _ in $(seq 60); do cellctl list | grep -q '^disp' || break; sleep 0.5; done
 is "closing the browser ends that disposable" "$(cellctl list | grep -c '^disp')" 0
 is "the window proxy runs in its own SELinux domain" "$(ps -o label= -C cells-wlproxy | cut -d: -f3 | sort -u)" "cells_wlproxy_t"
+is "as a user of its own per qube, at its qube's category" "$(ps -eo user:20=,label=,args= | awk '$3 == "/usr/bin/cells-wlproxy" && ($6 == "work" || $6 == "personal") {split($2, l, ":"); print $1, l[4] ":" l[5]}' | sort | tr '\n' ' ')" "cells-wl10 s0:c10 cells-wl11 s0:c11 "
 is "and under a seccomp filter" "$(awk '/^Seccomp:/ {print $2}' /proc/$(pgrep -o -x cells-wlproxy)/status)" "2"
 is "sys-net and sys-usb run at categories of their own" "$(ps -eo label=,comm= | awk '$2 ~ /^cloud-hyper/ {print $1}' | cut -d: -f4- | sort | tr '
 ' ' ')" "s0:c4 s0:c5 "

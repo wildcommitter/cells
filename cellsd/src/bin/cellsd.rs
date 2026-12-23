@@ -196,8 +196,8 @@ impl Daemon {
         // And in an SELinux category of its own: a second wall, should the first one fail.
         run("chcon", &[&launch::image_label(qube.id), "--", &root, &text(&private)])?;
         plug(qube)?;
-        self.ask_session(&["window", name])?;
-        // The session made the socket; only this qube's user may connect to it.
+        self.window(name, qube.id)?;
+        // The proxy made the socket; only this qube's user may connect to it.
         let socket = text(&self.paths.window(name));
         run("chgrp", &[&user(qube.id), "--", &socket])?;
         run("chmod", &["0660", "--", &socket])?;
@@ -233,7 +233,7 @@ impl Daemon {
         run("chown", &[&owner, "--", &text(dir)])?;
         run("chmod", &["0700", "--", &text(dir)])?;
         plug(qube)?;
-        self.ask_session(&["window", name])?;
+        self.window(name, qube.id)?;
         let socket = text(&self.paths.window(name));
         run("chgrp", &[&user(qube.id), "--", &socket])?;
         run("chmod", &["0660", "--", &socket])?;
@@ -250,13 +250,37 @@ impl Daemon {
         run("chown", &[&user(qube.id), "--", &text(&file)])
     }
 
+    /// The qube's window path: the session registers a restricted socket with niri (cells-wlctx), then its proxy
+    /// starts as a service of its own (cells-wlproxy@ID: a user of its own, the qube's category) and makes the
+    /// qube's window socket. The proxy alone may connect to niri's socket.
+    fn window(&self, name: &str, id: u8) -> Result<()> {
+        self.ask_session(&["window", name])?;
+        let compositor = text(&self.paths.compositor(name));
+        run("chmod", &["0660", "--", &compositor])?;
+        run("chcon", &[&launch::compositor_label(id), "--", &compositor])?;
+        fs::write(Path::new(RUNTIME).join(format!("w{id}.env")), format!("QUBE={name}\n")).map_err(|e| e.to_string())?;
+        run("systemctl", &["start", &format!("cells-wlproxy@{id}.service")])?;
+        let socket = self.paths.window(name);
+        let deadline = Instant::now() + Duration::from_secs(15);
+        while !socket.exists() {
+            if Instant::now() > deadline {
+                return Err(format!("{name}: the window proxy did not start"));
+            }
+            thread::sleep(Duration::from_millis(100));
+        }
+        Ok(())
+    }
+
     /// Undo `prepare`, however far it got.
     fn clean(&self, name: &str) {
         let (id, disposable) = match self.state().running.get(name) {
             Some(r) => (r.qube.id, r.disposable),
             None => return,
         };
+        let _ = Command::new("systemctl").args(["stop", &format!("cells-wlproxy@{id}.service")]).status();
         let _ = self.ask_session(&["close", name]);
+        let _ = fs::remove_file(Path::new(RUNTIME).join(format!("w{id}.env")));
+        let _ = (fs::remove_file(self.paths.window(name)), fs::remove_file(self.paths.clipboard(name)));
         // By what is there, not by the definition: it may have failed halfway.
         for tap in [qube::tap(id), qube::lab_tap(id)] {
             if Path::new("/sys/class/net").join(&tap).exists() {

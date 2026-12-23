@@ -1,34 +1,37 @@
-; Domain for cells-wlproxy, the filtering Wayland proxy between a qube and niri. It parses what the qube sends,
-; so it leaves the desktop user's unconfined domain. cells-wlctx starts it from the session (unconfined_t).
+; Domain for cells-wlproxy, the filtering Wayland proxy between a qube and niri. It parses what the qube sends, so it
+; runs as a service of its own (cells-wlproxy@ID: a dynamic user, the qube's category), started by systemd.
 (type cells_wlproxy_t)
 (type cells_wlproxy_exec_t)
 (roletype object_r cells_wlproxy_exec_t)
-(roletype unconfined_r cells_wlproxy_t)
+(roletype system_r cells_wlproxy_t)
 (typeattributeset domain (cells_wlproxy_t))
 (typeattributeset file_type (cells_wlproxy_exec_t))
 (typeattributeset exec_type (cells_wlproxy_exec_t))
+; Each qube's proxy runs at the qube's category (SELinuxContext= in its unit): it reaches only its own sockets.
+(typeattributeset mcs_constrained_type (cells_wlproxy_t))
 (filecon "/usr/bin/cells-wlproxy" file (system_u object_r cells_wlproxy_exec_t ((s0) (s0))))
 
-(allow unconfined_t cells_wlproxy_exec_t (file (getattr open read execute map)))
-(allow unconfined_t cells_wlproxy_t (process (transition signal sigkill signull getattr)))
-(allow unconfined_t cells_wlproxy_t (process2 (nnp_transition nosuid_transition)))
+(allow init_t cells_wlproxy_exec_t (file (getattr open read execute map)))
+(allow init_t cells_wlproxy_t (process (transition signal sigkill signull getattr)))
+(allow init_t cells_wlproxy_t (process2 (nnp_transition nosuid_transition)))
+(allow init_t cells_wlproxy_t (process (siginh)))
+; Its stdout and stderr: a stream to the journal, which systemd opened.
+(allow cells_wlproxy_t init_t (unix_stream_socket (getattr read write)))
 (allow cells_wlproxy_t cells_wlproxy_exec_t (file (entrypoint getattr open read execute map)))
-(typetransition unconfined_t cells_wlproxy_exec_t process cells_wlproxy_t)
 
-; What it may touch, collected from a logging-mode boot of the test image. After setup it also drops all file
-; access with Landlock (DECISIONS.md).
-; niri, through the restricted socket cells-wlctx registered (made in the session's domain)
+; niri's restricted socket for the qube (made by cells-wlctx in the session, labelled by cellsd). Only the proxy may
+; connect to it: the qube's VMM may use its window socket (cells_window_t), not this one.
+(type cells_compositor_t)
+(roletype object_r cells_compositor_t)
+(typeattributeset file_type (cells_compositor_t))
+(typeattributeset non_auth_file_type (cells_compositor_t))
+(typeattributeset non_security_file_type (cells_compositor_t))
+(allow cells_wlproxy_t cells_compositor_t (sock_file (getattr write)))
 (allow cells_wlproxy_t unconfined_t (unix_stream_socket (connectto)))
-; The write end of cells-wlctx's pipe: niri accepts the qube's clients until it closes. Without this, exec into this
-; domain closes it, and niri silently stops accepting (found with dontaudit rules off).
-(allow cells_wlproxy_t unconfined_t (fifo_file (getattr write)))
-; the qube's window socket in /run/cells/windows
-(allow cells_wlproxy_t cells_run_t (dir (search write add_name)))
-(allow cells_wlproxy_t cells_run_t (sock_file (create setattr)))
-; its clipboard socket in the session's runtime directory
-(allow cells_wlproxy_t user_tmp_t (dir (search write add_name remove_name)))
-(allow cells_wlproxy_t user_tmp_t (sock_file (create unlink write)))
+; Its window and clipboard sockets in /run/cells/windows, at the qube's category.
+(allow cells_wlproxy_t cells_run_t (dir (search write add_name remove_name)))
+(allow cells_wlproxy_t cells_run_t (sock_file (create setattr unlink)))
+; Window buffers and keymaps that arrive as open files, and clipboard data going into a qube through crosvm's pipe.
 (allow cells_wlproxy_t user_tmp_t (file (write)))
-; window buffers, and clipboard data going into a qube through crosvm's pipe
 (allow cells_wlproxy_t tmpfs_t (file (read write)))
 (allow cells_wlproxy_t cells_crosvm_t (fifo_file (write)))

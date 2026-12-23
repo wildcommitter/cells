@@ -52,9 +52,9 @@
 (allow cells_crosvm_t syslogd_var_run_t (dir (search)))
 (allow cells_crosvm_t kernel_t (unix_dgram_socket (sendto)))
 
-; The qube's filtered window socket, served by cells-wlproxy (cells_wlproxy_t) in the user's session. cellsd gives
-; each socket the category of its qube, so a VMM cannot reach another qube's proxy. The session's own compositor
-; socket is user_tmp_t: no rule here lets a VMM reach it.
+; The qube's filtered window socket, served by cells-wlproxy (cells_wlproxy_t, a service of its own). cellsd gives
+; each socket the category of its qube, so a VMM cannot reach another qube's proxy. niri's sockets are user_tmp_t
+; and cells_compositor_t: no rule here lets a VMM reach them.
 (type cells_window_t)
 (roletype object_r cells_window_t)
 (typeattributeset file_type (cells_window_t))

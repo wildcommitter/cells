@@ -1,0 +1,33 @@
+[Unit]
+Description=Window proxy of qube %i
+[Service]
+# cellsd starts it once cells-wlctx, in the desktop session, has registered niri's restricted socket for the qube,
+# and writes the qube's name to /run/cells/w%i.env. The proxy parses what the qube sends: a user of its own
+# (DynamicUser), the qube's SELinux category, Landlock and a seccomp allowlist of its own (DECISIONS.md).
+Type=exec
+DynamicUser=yes
+# A name per qube: systemd shares a dynamic user between units of the same name, and would give every proxy one.
+User=cells-wl%i
+# /run/cells/windows belongs to cells-desktop; the desktop user reaches the clipboard socket through it.
+SupplementaryGroups=cells-desktop
+UMask=0007
+EnvironmentFile=/run/cells/w%i.env
+SELinuxContext=system_u:system_r:cells_wlproxy_t:s0:c%i
+ExecStart=/usr/bin/cells-wlproxy /run/cells/windows/${QUBE} /run/cells/windows/${QUBE}.up ${QUBE} /run/cells/windows/${QUBE}.clipboard
+ReadWritePaths=/run/cells/windows
+PrivateNetwork=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_UNIX
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+MemoryDenyWriteExecute=yes
+LockPersonality=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
