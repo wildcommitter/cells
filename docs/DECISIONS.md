@@ -88,6 +88,8 @@ Passes in QEMU on the real host image, with SELinux and seccomp enforcing: a Fed
 about its name both open correctly labelled windows on niri. The nested check ran with the spike guest: hidden with
 nesting off, visible with it on. Owed from phase 1: cells-wlproxy and crosvm's main process need their own users and
 confinement (planned with cellsd), and the bootc install path is untested (phase 4).
+Since then: crosvm's main process runs as the qube's own user, in its own SELinux domain and category; cells-wlproxy
+has its own SELinux domain and Landlock, but still the session user; installs and updates are tested (`iso/test`).
 
 ## Qube network
 `sys-net` (owns the network cards) - `sys-firewall` - app qubes. The host only switches frames.
@@ -112,8 +114,9 @@ confinement (planned with cellsd), and the bootc install path is untested (phase
 - Firewall rules that name neither protocol ("tcp dport 25 drop") apply to both. Rules with `ip` or `icmp` apply to
   IPv4 only, with `ip6` or `icmpv6` to IPv6 only: to block a server, block both of its addresses.
 - DNS is still asked over IPv4.
-- Tested in an emulated VM with Ubuntu 24.04's kernel and systemd-networkd, with namespaces for qubes. Not yet with our own
-  kernels and templates.
+- Tested in an emulated VM with Ubuntu 24.04's kernel and systemd-networkd, with namespaces for qubes. On the host
+  image with our own kernels and templates, a qube gets its address by SLAAC and a default route through sys-firewall
+  (seen in a diagnostic boot), and the host test checks IPv6 on the lab network. The way out over IPv6 is not tested.
 
 ## Lab network
 `bridge = true` adds a card on a third host bridge, `cells-lab`, for labs. Ports there are not isolated or pinned: any MAC,
@@ -184,6 +187,7 @@ Passes on the host image with SELinux and seccomp enforcing: 33 checks through c
 questions, file copy, secure clipboard, disposables, open in disposable, split SSH, private volumes and cleanup.
 Not done: per-qube firewall rules from qube definitions (the mechanism exists), a separate host user per qube,
 resizing private volumes, the remaining cellctl verbs (create, clone, set-netvm, set-label).
+Since then all of these exist and are in the host test.
 
 ## Templates
 `guest/build.sh NAME OUT` for every template; `guest/mkosi/common` and `guest/mkosi/app` are shared. Images are sparse,

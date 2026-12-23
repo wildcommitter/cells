@@ -17,7 +17,7 @@ QEMU cannot test these. Check them on the machine before trusting it.
 - [ ] niri on the Intel iGPU.
 - [ ] Wi-Fi in sys-net: needs iwlwifi and its firmware in the sys-net kernel and template, which are not there yet.
 - [ ] Suspend and resume, lid close, battery.
-- [ ] USB: sys-usb is phase 2 of the design and not built.
+- [ ] USB: sys-usb on the real controllers; see the sys-usb section below.
 
 ## sys-usb
 - [ ] `lspci -D | grep USB`, and `ls /sys/bus/pci/devices/ADDR/iommu_group/devices` for each: pick a controller in a

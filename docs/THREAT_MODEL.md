@@ -85,5 +85,5 @@ Random MAC addresses apply in sys-net, which holds the network cards. The rest:
 | USBGuard not enabled | Owner's step: its policy lists the machine's own devices. Run `ujust setup-usbguard` on the real machine after install, with keyboard and mouse plugged in. |
 | `nosmt=force` missing | Owner's choice: about a third less CPU on the i7-14700KF in exchange for SMT side channels between qubes. Recommended for a qube host; not set by default yet. |
 | Unstable kernel arguments missing | secureblue calls them unstable; left out. |
-| Webcam module enabled | Owner's choice: `ujust set-webcam-modules off`. Webcams for qubes need sys-usb, not built yet. |
+| Webcam module enabled | Owner's choice: `ujust set-webcam-modules off`. A webcam for a qube is lent through sys-usb instead. |
 | Secure Boot | QEMU had none; check on real hardware. secureblue's own keys must be enrolled. |
