@@ -168,7 +168,10 @@ lab_ip() { run "$1" 'for i in $(seq 40); do a=$(ip -4 -o addr show '"$2"' | grep
 is "create two lab qubes" "$(cellctl create lab1 fedora-minimal red bridge=on 2>&1) $(cellctl create lab2 debian-minimal red bridge=on network=on 2>&1)" "created lab1 with id 18 created lab2 with id 19"
 is "each gets its own address by DHCP" "$(lab_ip lab1 eth0) $(lab_ip lab2 eth1)" "10.138.0.18 10.138.0.19"
 is "they reach each other" "$(run lab1 'timeout 3 bash -c "exec 3<>/dev/tcp/10.138.0.19/9" 2>&1')" "*Connection refused*"
-is "and over IPv6, by SLAAC" "$(run lab1 'for i in $(seq 20); do ip -6 -o addr show eth0 | grep -q fdce && break; sleep 0.5; done; timeout 3 bash -c "exec 3<>/dev/tcp/fdce:1102:138::ce:11ff:fe02:13/9" 2>&1')" "*Connection refused*"
+# Both addresses must be ready: SLAAC needs an announcement, then duplicate detection (tentative) takes a second.
+lab_ip6() { run "$1" 'for i in $(seq 40); do ip -6 -o addr show '"$2"' | grep fdce:1102:138: | grep -qv tentative && break; sleep 0.5; done; ip -6 -o addr show '"$2"' | grep -v tentative | grep -o "fdce:1102:138:[0-9a-f:]*"'; }
+is "both get their IPv6 address by SLAAC" "$(lab_ip6 lab1 eth0) $(lab_ip6 lab2 eth1)" "fdce:1102:138:0:ce:11ff:fe02:12 fdce:1102:138:0:ce:11ff:fe02:13"
+is "and reach each other over IPv6" "$(run lab1 'timeout 3 bash -c "exec 3<>/dev/tcp/fdce:1102:138::ce:11ff:fe02:13/9" 2>&1')" "*Connection refused*"
 is "lab1 has no way out, lab2 keeps its own" "$(run lab1 'ip route show default | wc -l') $(run lab2 'ip route show default')" "0 default via 10.137.1.1 dev eth0*"
 for q in lab1 lab2; do timeout 60 cellctl stop $q > /dev/null 2>&1; done
 is "stopping them frees their lab ports" "$(ls /sys/class/net | grep -cE 'ct-b[0-9]')" 0
