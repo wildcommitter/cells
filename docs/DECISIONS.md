@@ -334,7 +334,9 @@ them offline, with only the PipeWire backend: it links libpipewire and nothing f
 drops the crate's test-only dependencies (as Fedora's packaging does), installs the unused backends' crates so cargo
 can resolve, and installs doc files, which one crate includes at compile time. App and nested guest kernels have
 virtio-snd (`guest/kernel/config.sound`); network and USB qubes' kernels do not. Templates have PipeWire, WirePlumber
-and its PulseAudio server; the qube's login session starts them on demand. Next: one backend per qube as a service with a user of its own, opt-in per qube, and the
+and its PulseAudio server; the qube's login session starts them on demand. vhost-device-sound always offered a capture stream; a patch
+(`nix/vhost-device-sound-capture.patch`) offers it only with `--capture`, so a qube without a microphone setting has a
+playback-only card and its backend never asks PipeWire to record. Next: one backend per qube as a service with a user of its own, opt-in per qube, and the
 microphone separately, off by default.
 
 ## Random MACs in sys-net

@@ -19,12 +19,15 @@ RUN git init -q /src/ch && cd /src/ch && git fetch -q --depth 1 https://github.c
     install -Dm755 target/release/cloud-hypervisor /out/usr/bin/cloud-hypervisor
 # Qubes' sound: a vhost-user virtio-snd backend per qube (rust-vmm), playing into the desktop's PipeWire. Fedora
 # packages its source crates, not a binary: build it from them offline, with only the PipeWire backend.
+# The patch offers the guest a capture stream (microphone) only with --capture.
+COPY nix/vhost-device-sound-capture.patch /src/
 # The layer above keeps dnf's metadata; drop it, or a changed repository fails its checksum.
 # Cargo wants every optional dependency present to resolve, so the other backends' crates come too (build stage only).
 # With docs: some crates include their README.md at compile time, and this image skips doc files by default.
 RUN dnf clean metadata && dnf -y install --setopt=install_weak_deps=False --setopt=tsflags= 'rust-vhost-device-sound+pw-backend-devel-0.3.0' \
       'rust-vhost-device-sound+alsa-backend-devel-0.3.0' 'rust-vhost-device-sound+gst-backend-devel-0.3.0' pipewire-devel && \
-    cp -r /usr/share/cargo/registry/vhost-device-sound-0.3.0 /src/vds && cd /src/vds && mkdir -p .cargo && \
+    cp -r /usr/share/cargo/registry/vhost-device-sound-0.3.0 /src/vds && cd /src/vds && patch -p1 < ../vhost-device-sound-capture.patch && \
+    mkdir -p .cargo && \
     printf '[source.crates-io]\nreplace-with = "fedora"\n[source.fedora]\ndirectory = "/usr/share/cargo/registry"\n' > .cargo/config.toml && \
     # Test-only dependencies (rstest, rand 0.9), plain or per target, are not packaged; Fedora's own packaging drops them too.
     awk '/^\[/ {skip = ($0 ~ /dev-dependencies/)} !skip' Cargo.toml > Cargo.toml.new && mv Cargo.toml.new Cargo.toml && \
@@ -53,7 +56,7 @@ COPY --from=build /out/ /
 RUN set -eux; \
     dnf -y install --setopt=install_weak_deps=False niri virglrenderer noctalia; \
     for tool in foot swaylock wpctl brightnessctl; do command -v "$tool"; done; \
-    crosvm version; cloud-hypervisor --version; vhost-device-sound --version; \
+    crosvm version; cloud-hypervisor --version; vhost-device-sound --version; vhost-device-sound --help | grep -q -- --capture; \
     ldd /usr/bin/crosvm /usr/bin/cloud-hypervisor /usr/bin/cells-wlctx /usr/bin/vhost-device-sound | { ! grep 'not found'; }; \
     niri validate --config /etc/niri/config.kdl; \
     /tmp/build/allow-nested-kvm.sh; \

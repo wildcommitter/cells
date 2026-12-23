@@ -1,0 +1,116 @@
+Offer the capture stream (the guest's microphone) only with --capture. cells, 2026-12-23: qubes get no
+microphone unless their definition asks for one. Against vhost-device-sound 0.3.0 as Fedora packages it.
+
+diff --color -ru vds-a/src/args.rs vds-b/src/args.rs
+--- a/src/args.rs	2026-12-23 07:36:24.702830767 +0100
++++ b/src/args.rs	2026-12-23 07:36:24.743882452 +0100
+@@ -15,6 +15,9 @@
+     #[clap(long)]
+     #[clap(value_enum)]
+     pub backend: BackendType,
++    /// offer a capture stream (the guest's microphone); off unless asked for
++    #[clap(long)]
++    pub capture: bool,
+ }
+ 
+ #[derive(ValueEnum, Clone, Copy, Default, Debug, Eq, PartialEq)]
+diff --color -ru vds-a/src/device.rs vds-b/src/device.rs
+--- a/src/device.rs	2026-12-23 07:36:24.705237115 +0100
++++ b/src/device.rs	2026-12-23 07:36:24.744502346 +0100
+@@ -492,38 +492,39 @@
+ 
+ impl VhostUserSoundBackend {
+     pub fn new(config: SoundConfig) -> Result<Self> {
+-        let streams = vec![
+-            Stream {
+-                id: 0,
+-                direction: Direction::Output,
+-                ..Stream::default()
+-            },
+-            Stream {
++        let mut streams = vec![Stream {
++            id: 0,
++            direction: Direction::Output,
++            ..Stream::default()
++        }];
++        // Capture only when asked for: without it the guest has no microphone at all.
++        if config.capture {
++            streams.push(Stream {
+                 id: 1,
+                 direction: Direction::Input,
+                 ..Stream::default()
+-            },
+-        ];
++            });
++        }
+         let streams_no = streams.len();
+         let streams = Arc::new(RwLock::new(streams));
+         let jacks: Arc<RwLock<Vec<VirtioSoundJackInfo>>> = Arc::new(RwLock::new(Vec::new()));
+         let mut positions = [VIRTIO_SND_CHMAP_NONE; VIRTIO_SND_CHMAP_MAX_SIZE];
+         positions[0] = VIRTIO_SND_CHMAP_FL;
+         positions[1] = VIRTIO_SND_CHMAP_FR;
+-        let chmaps_info: Vec<VirtioSoundChmapInfo> = vec![
+-            VirtioSoundChmapInfo {
+-                direction: VIRTIO_SND_D_OUTPUT,
+-                channels: 2,
+-                positions,
+-                ..VirtioSoundChmapInfo::default()
+-            },
+-            VirtioSoundChmapInfo {
++        let mut chmaps_info: Vec<VirtioSoundChmapInfo> = vec![VirtioSoundChmapInfo {
++            direction: VIRTIO_SND_D_OUTPUT,
++            channels: 2,
++            positions,
++            ..VirtioSoundChmapInfo::default()
++        }];
++        if config.capture {
++            chmaps_info.push(VirtioSoundChmapInfo {
+                 direction: VIRTIO_SND_D_INPUT,
+                 channels: 2,
+                 positions,
+                 ..VirtioSoundChmapInfo::default()
+-            },
+-        ];
++            });
++        }
+         let chmaps: Arc<RwLock<Vec<VirtioSoundChmapInfo>>> = Arc::new(RwLock::new(chmaps_info));
+         log::trace!("VhostUserSoundBackend::new(config = {:?})", &config);
+         let threads = if config.multi_thread {
+diff --color -ru vds-a/src/lib.rs vds-b/src/lib.rs
+--- a/src/lib.rs	2026-12-23 07:36:24.705490859 +0100
++++ b/src/lib.rs	2026-12-23 07:36:24.744250980 +0100
+@@ -246,13 +246,15 @@
+     multi_thread: bool,
+     /// audio backend variant
+     audio_backend: BackendType,
++    /// offer a capture stream to the guest
++    capture: bool,
+ }
+ 
+ impl From<args::SoundArgs> for SoundConfig {
+     fn from(cmd_args: args::SoundArgs) -> Self {
+-        let args::SoundArgs { socket, backend } = cmd_args;
++        let args::SoundArgs { socket, backend, capture } = cmd_args;
+ 
+-        Self::new(socket, false, backend)
++        Self::new(socket, false, backend).with_capture(capture)
+     }
+ }
+ 
+@@ -264,9 +266,16 @@
+             socket,
+             multi_thread,
+             audio_backend,
++            capture: false,
+         }
+     }
+ 
++    /// Offer a capture stream (the guest's microphone) as well as playback.
++    pub const fn with_capture(mut self, capture: bool) -> Self {
++        self.capture = capture;
++        self
++    }
++
+     /// Return the path of the unix domain socket which is listening to
+     /// requests from the guest.
+     pub fn get_socket_path(&self) -> PathBuf {
