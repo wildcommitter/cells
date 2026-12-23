@@ -10,6 +10,7 @@ pub struct Paths {
     pub kernels: PathBuf,
     pub windows: PathBuf,
     pub isos: PathBuf,
+    pub sound: PathBuf,
 }
 
 impl Default for Paths {
@@ -21,6 +22,7 @@ impl Default for Paths {
             kernels: "/usr/lib/cells/kernels".into(),
             windows: "/run/cells/windows".into(),
             isos: "/var/lib/cells/isos".into(),
+            sound: "/run/cells/sound".into(),
         }
     }
 }
@@ -59,6 +61,14 @@ impl Paths {
     pub fn clipboard(&self, name: &str) -> PathBuf {
         self.windows.join(format!("{name}.clipboard"))
     }
+    /// The session's relay to PipeWire for the qube's sound backend (cells::sound).
+    pub fn sound_relay(&self, name: &str) -> PathBuf {
+        self.sound.join(format!("{name}.pw"))
+    }
+    /// The vhost-user socket of the qube's sound backend (cells-sound@ID), which crosvm connects to.
+    pub fn sound_device(&self, id: u8) -> PathBuf {
+        self.sound.join(format!("q{id}.vhost"))
+    }
 }
 
 pub const OVMF_CODE: &str = "/usr/share/edk2/ovmf/OVMF_CODE_4M.qcow2";
@@ -72,6 +82,14 @@ pub fn image_label(id: u8) -> String {
 }
 pub fn window_label(id: u8) -> String {
     format!("system_u:object_r:cells_window_t:s0:c{id}")
+}
+/// The session's relay to PipeWire for the qube: only its sound backend may connect.
+pub fn sound_relay_label(id: u8) -> String {
+    format!("system_u:object_r:cells_pipewire_t:s0:c{id}")
+}
+/// The sound backend's vhost-user socket: only the qube's VMM may connect.
+pub fn sound_device_label(id: u8) -> String {
+    format!("system_u:object_r:cells_sound_device_t:s0:c{id}")
 }
 /// niri's restricted socket for the qube: a type of its own, so that the qube's VMM, which may use its window
 /// socket, cannot reach niri past the proxy.
@@ -142,6 +160,10 @@ pub fn arguments(paths: &Paths, name: &str, qube: &Qube, disposable: bool) -> Ve
     add("--vsock", format!("cid={}", cid(qube.id)));
     add("--block", format!("path={}", show(&paths.root(name))));
     add("--block", format!("path={}", show(&paths.private(name, disposable))));
+    if qube.audio {
+        // vhost-device-sound accepts queues of at most 64 entries and refuses crosvm's larger default.
+        add("--vhost-user", format!("type=sound,socket={},max-queue-size=64", show(&paths.sound_device(qube.id))));
+    }
     if qube.network {
         add("--net", format!("tap-name={},mac={}", tap(qube.id), mac(qube.id)));
         kernel += &format!(" ip={}::10.137.1.1:255.255.255.0:{name}:eth0:off", address(qube.id));
@@ -191,6 +213,15 @@ mod tests {
         assert!(args.starts_with("/usr/bin/qemu-kvm ") && args.contains("-cpu host,-vmx,-svm"));
         assert!(args.contains("/var/lib/cells/isos/a.iso,media=cdrom") && args.contains("-sandbox on"));
         assert!(!args.contains("-netdev"));
+    }
+
+    #[test]
+    fn audio_adds_the_sound_backend_and_nothing_without_it() {
+        let with = parse("work", "id = 10\ntemplate = \"fedora-minimal\"\nlabel = \"blue\"\naudio = true\n").unwrap();
+        let args = arguments(&Paths::default(), "work", &with, false).join(" ");
+        assert!(args.contains("--vhost-user type=sound,socket=/run/cells/sound/q10.vhost,max-queue-size=64"));
+        let without = parse("work", "id = 10\ntemplate = \"fedora-minimal\"\nlabel = \"blue\"\n").unwrap();
+        assert!(!arguments(&Paths::default(), "work", &without, false).join(" ").contains("vhost-user"));
     }
 
     #[test]

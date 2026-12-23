@@ -2,3 +2,4 @@ id = 11
 template = "fedora-minimal"
 label = "yellow"
 network = true
+audio = true

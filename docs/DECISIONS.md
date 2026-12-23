@@ -325,7 +325,7 @@ start if that fails. Shared files stay at `s0` (kernels, templates, ISOs): a VMM
   once, so the host test asks the loaded policy (/sys/fs/selinux/access) instead of trying to open sys-net's card.
   It asks for read and write: Fedora's categories constrain those (and ioctl) for devices, not open alone.
 
-## Audio (in progress)
+## Audio
 The host owns audio (the build prompt), so a qube's sound must reach the desktop's PipeWire through something cells
 controls, in Rust and sandboxed. crosvm's own virtio-snd offers only the null, file and cras (ChromeOS) backends, none
 for PipeWire. It can also take a sound device served by a vhost-user process: rust-vmm's `vhost-device-sound`, in
@@ -336,8 +336,18 @@ can resolve, and installs doc files, which one crate includes at compile time. A
 virtio-snd (`guest/kernel/config.sound`); network and USB qubes' kernels do not. Templates have PipeWire, WirePlumber
 and its PulseAudio server; the qube's login session starts them on demand. vhost-device-sound always offered a capture stream; a patch
 (`nix/vhost-device-sound-capture.patch`) offers it only with `--capture`, so a qube without a microphone setting has a
-playback-only card and its backend never asks PipeWire to record. Next: one backend per qube as a service with a user of its own, opt-in per qube, and the
-microphone separately, off by default.
+playback-only card and its backend never asks PipeWire to record. `audio = true` (template qubes; standalone ones run QEMU) gives a qube a virtio-snd card through crosvm's
+`--vhost-user type=sound`, with `max-queue-size=64`: vhost-device-sound refuses larger queues, and crashed on crosvm's
+default. Its backend, `cells-sound@ID`, runs as a dynamic user of its own per qube (`cells-sndID`), at the qube's
+category (`cells_sound_t`), with no network. It reaches the desktop's PipeWire through a relay in the session,
+`cellctl sound-relay` (`cells::sound`), which moves bytes and file descriptors between `/run/cells/sound/NAME.pw` and
+PipeWire's socket without parsing them. pw-container's restricted sockets were tried first: in the test session it
+never started its command. So the backend has an ordinary PipeWire client's rights, as Qubes' audio daemon does
+(THREAT_MODEL.md). `microphone = true` (needs audio) starts it with `--capture`; otherwise the card cannot record.
+PipeWire's request for realtime priority goes over the system bus to rtkit: refused, not logged, and the backend runs
+at normal priority. The qube's user is in group audio: its session has no seat to get /dev/snd from. The host test
+gives the test desktop a null sink, plays noise in personal once its PipeWire has an output, and checks that the
+stream runs in the desktop's PipeWire.
 
 ## Random MACs in sys-net
 Checked: the passed-through card comes up with a random address (3e:27:70:26:6b:17), not its own (52:54:00:12:34:56).

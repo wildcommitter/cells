@@ -73,6 +73,13 @@ pub struct Qube {
     /// A full VM with its own disk, like Qubes' standalone HVMs, run by QEMU. No template, no agent.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub standalone: bool,
+    /// A sound card, played through the desktop's PipeWire by a backend of the qube's own (cells-sound@ID). Not for
+    /// standalone qubes: QEMU runs those, and the backend speaks to crosvm.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub audio: bool,
+    /// With audio: the card can also record, from the desktop's default microphone. Off unless asked for.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub microphone: bool,
     /// Standalone qubes only: a virtual IOMMU, and Intel e1000e cards instead of virtio, so a hypervisor inside (Qubes
     /// OS) can pass its network card to a VM of its own. QEMU emulates both; no host device is involved.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -234,6 +241,12 @@ pub fn parse(name: &str, text: &str) -> Result<Qube> {
     } else if !valid_name(&qube.template) || qube.iso.is_some() || qube.iommu {
         return Err(format!("{name}: bad template name, or an iso or iommu on a qube that is not standalone"));
     }
+    if qube.standalone && qube.audio {
+        return Err(format!("{name}: audio is for qubes from templates; a standalone qube's QEMU has none"));
+    }
+    if qube.microphone && !qube.audio {
+        return Err(format!("{name}: microphone needs audio"));
+    }
     if let Some(bad) = qube.firewall.iter().find(|r| !valid_rule(r)) {
         return Err(format!("{name}: firewall rule {bad:?} is not allowed (words, addresses and ports, ending in accept, drop or reject)"));
     }
@@ -352,6 +365,9 @@ mod tests {
         assert!(parse("qubes", &format!("{base}template = \"fedora-minimal\"\n")).is_err());
         assert!(parse("work", &format!("{WORK}iso = \"x.iso\"\n")).is_err(), "only standalone qubes boot ISOs");
         assert!(parse("work", &format!("{WORK}iommu = true\n")).is_err(), "only standalone qubes have a virtual IOMMU");
+        assert!(parse("work", &format!("{WORK}microphone = true\n")).is_err(), "a microphone needs audio");
+        assert!(parse("work", &format!("{WORK}audio = true\nmicrophone = true\n")).unwrap().microphone);
+        assert!(parse("qubes", &format!("{base}audio = true\n")).is_err(), "standalone qubes have no audio");
         assert!(parse("qubes", &format!("{base}iommu = true\n")).unwrap().iommu);
     }
 

@@ -69,7 +69,7 @@ const FIREWALL_PORT: u32 = 5000;
 /// A definition value from the command line, checked by type.
 fn toml_value(key: &str, value: &str) -> Result<String> {
     match key {
-        "network" | "bridge" | "nested" | "autostart" | "disposable_template" | "standalone" | "iommu" => match value {
+        "network" | "bridge" | "nested" | "autostart" | "disposable_template" | "standalone" | "iommu" | "audio" | "microphone" => match value {
             "on" | "true" | "yes" => Ok("true".into()),
             "off" | "false" | "no" => Ok("false".into()),
             _ => Err(format!("{key} is on or off")),
@@ -197,6 +197,9 @@ impl Daemon {
         run("chcon", &[&launch::image_label(qube.id), "--", &root, &text(&private)])?;
         plug(qube)?;
         self.window(name, qube.id)?;
+        if qube.audio {
+            self.sound(name, qube)?;
+        }
         // The proxy made the socket; only this qube's user may connect to it.
         let socket = text(&self.paths.window(name));
         run("chgrp", &[&user(qube.id), "--", &socket])?;
@@ -271,15 +274,42 @@ impl Daemon {
         Ok(())
     }
 
+    /// The qube's sound: the session starts a relay to PipeWire (cells::sound), then its backend starts as a service of
+    /// its own (cells-sound@ID: a user of its own, the qube's category) and makes the vhost-user socket crosvm uses.
+    /// The microphone is offered only with `microphone = true`.
+    fn sound(&self, name: &str, qube: &Qube) -> Result<()> {
+        self.ask_session(&["sound", name])?;
+        let relay = text(&self.paths.sound_relay(name));
+        run("chmod", &["0660", "--", &relay])?;
+        run("chcon", &[&launch::sound_relay_label(qube.id), "--", &relay])?;
+        let capture = if qube.microphone { "--capture" } else { "" };
+        let env = format!("PIPEWIRE_REMOTE={relay}\nCAPTURE={capture}\n");
+        fs::write(Path::new(RUNTIME).join(format!("s{}.env", qube.id)), env).map_err(|e| e.to_string())?;
+        run("systemctl", &["start", &format!("cells-sound@{}.service", qube.id)])?;
+        let device = self.paths.sound_device(qube.id);
+        let deadline = Instant::now() + Duration::from_secs(15);
+        while !device.exists() {
+            if Instant::now() > deadline {
+                return Err(format!("{name}: the sound backend did not start"));
+            }
+            thread::sleep(Duration::from_millis(100));
+        }
+        let device = text(&device);
+        run("chgrp", &[&user(qube.id), "--", &device])?;
+        run("chmod", &["0660", "--", &device])?;
+        run("chcon", &[&launch::sound_device_label(qube.id), "--", &device])
+    }
+
     /// Undo `prepare`, however far it got.
     fn clean(&self, name: &str) {
         let (id, disposable) = match self.state().running.get(name) {
             Some(r) => (r.qube.id, r.disposable),
             None => return,
         };
-        let _ = Command::new("systemctl").args(["stop", &format!("cells-wlproxy@{id}.service")]).status();
+        let _ = Command::new("systemctl").args(["stop", &format!("cells-wlproxy@{id}.service"), &format!("cells-sound@{id}.service")]).status();
         let _ = self.ask_session(&["close", name]);
         let _ = fs::remove_file(Path::new(RUNTIME).join(format!("w{id}.env")));
+        let _ = (fs::remove_file(Path::new(RUNTIME).join(format!("s{id}.env"))), fs::remove_file(self.paths.sound_device(id)));
         let _ = (fs::remove_file(self.paths.window(name)), fs::remove_file(self.paths.clipboard(name)));
         // By what is there, not by the definition: it may have failed halfway.
         for tap in [qube::tap(id), qube::lab_tap(id)] {

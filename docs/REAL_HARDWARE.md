@@ -7,7 +7,8 @@ QEMU cannot test these. Check them on the machine before trusting it.
 - [ ] sys-net gets the X550 (ixgbe) and the I226-V (igc), with MSI-X interrupts, and gets an address by DHCP.
 - [ ] The cards' IOMMU groups contain nothing else the host needs (`find /sys/kernel/iommu_groups/ -type l`).
 - [ ] Ctrl+Shift+C and Ctrl+Shift+V with real key presses; the swaynag question with a real click.
-- [ ] Audio: not done yet in cells at all.
+- [ ] Audio: a qube with `audio = true` plays through the real sound card; Firefox in it plays a video's sound;
+      with `microphone = true` it records, and without it the qube has no capture device.
 - [ ] Suspend and resume with sys-net holding the cards.
 - [ ] A Qubes OS 4.3 installer boots in a standalone qube with nested on, up to a working dom0 desktop (standalone qubes exist; tested only with a small Alpine ISO).
 - [ ] With `iommu=on network=on`, that Qubes OS sees the IOMMU and its sys-net gets the e1000e card and an address.

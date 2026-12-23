@@ -1,0 +1,36 @@
+[Unit]
+Description=Sound backend of qube %i
+[Service]
+# cellsd starts it for a qube with audio = true, after the desktop session started a relay to PipeWire for it
+# (cells::sound), and writes /run/cells/s%i.env. vhost-device-sound parses the qube's virtio-snd queues: a user of
+# its own (DynamicUser), the qube's SELinux category, no network (DECISIONS.md, audio).
+Type=exec
+DynamicUser=yes
+# A name per qube: systemd shares a dynamic user between units of the same name.
+User=cells-snd%i
+# /run/cells/sound belongs to cells-desktop.
+SupplementaryGroups=cells-desktop
+UMask=0007
+EnvironmentFile=/run/cells/s%i.env
+SELinuxContext=system_u:system_r:cells_sound_t:s0:c%i
+# CAPTURE is --capture for a qube with microphone = true, and empty otherwise.
+ExecStart=/usr/bin/vhost-device-sound --socket /run/cells/sound/q%i.vhost --backend pipewire $CAPTURE
+ReadWritePaths=/run/cells/sound
+PrivateNetwork=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_UNIX
+CapabilityBoundingSet=
+SystemCallFilter=~@clock @cpu-emulation @debug @module @obsolete @raw-io @reboot @swap
+SystemCallErrorNumber=EPERM
+SystemCallArchitectures=native
+MemoryDenyWriteExecute=yes
+LockPersonality=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible

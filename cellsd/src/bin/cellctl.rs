@@ -33,7 +33,8 @@ const USAGE: &str = "usage: cellctl COMMAND
   usb attach BUSID QUBE    lend a device to a qube (started if needed); it leaves sys-usb over USB/IP
   usb detach BUSID         give it back to sys-usb
   launch QUBE TEMPLATE APP  run a program from the template's menu in QUBE (or @dispvm:NAME); the launcher uses it
-  set NAME KEY VALUE       label, network, bridge, memory, vcpus, nested, autostart, template; for standalone
+  set NAME KEY VALUE       label, network, bridge, memory, vcpus, nested, autostart, template, audio, microphone
+                           (off unless set; needs audio); for standalone
                            qubes also iommu: a virtual IOMMU and Intel cards, for a hypervisor inside
   set-label NAME LABEL     the same as set NAME label LABEL
   set-netvm NAME on|off    the same as set NAME network on|off
@@ -71,6 +72,8 @@ fn main() {
         }),
         ["run", name, ref command @ ..] if !command.is_empty() => shell(name, &command.join(" ")),
         ["usb", "list"] => print_request(&["usb-list"]),
+        // Started by the session for a qube with audio: see cells::sound.
+        ["sound-relay", listen] => pipewire_socket().and_then(|target| cells::sound::serve(Path::new(listen), &target)),
         ["usb", "attach", busid, qube] => print_request(&["usb-attach", busid, qube]),
         ["usb", "detach", busid] => print_request(&["usb-detach", busid]),
         ["launch", target, template, id] => launch(target, template, id),
@@ -257,6 +260,14 @@ fn runtime() -> io::Result<String> {
     env::var("XDG_RUNTIME_DIR").map_err(io::Error::other)
 }
 
+/// The desktop's PipeWire socket, as its own clients find it.
+fn pipewire_socket() -> io::Result<std::path::PathBuf> {
+    match env::var("PIPEWIRE_REMOTE") {
+        Ok(remote) if remote.starts_with('/') => Ok(remote.into()),
+        _ => Ok(Path::new(&runtime()?).join(env::var("PIPEWIRE_REMOTE").unwrap_or_else(|_| "pipewire-0".into()))),
+    }
+}
+
 /// Made by the qube's proxy, which runs as a service of its own (cells-wlproxy@.service).
 fn clipboard_socket(name: &str) -> io::Result<String> {
     Ok(format!("/run/cells/windows/{name}.clipboard"))
@@ -341,9 +352,22 @@ fn session(windows: &mut HashMap<String, Child>) -> io::Result<()> {
                 let ready = wait_for(Path::new(&up(name)));
                 control::send(&mut socket, if ready { &["ok"] } else { &["error", "the window channel did not open"] })?;
             }
+            // A qube with audio: its backend reaches PipeWire through a relay of this session, at a socket it can
+            // reach (cellsd labels it with the qube's category). Kept with the window holders, under NAME.sound.
+            ["sound", name] if valid_name(name) => {
+                let relay = format!("/run/cells/sound/{name}.pw");
+                let _ = std::fs::remove_file(&relay);
+                let child = Command::new(env::current_exe()?).args(["sound-relay", &relay]).spawn()?;
+                windows.insert(format!("{name}.sound"), child);
+                let ready = wait_for(Path::new(&relay));
+                control::send(&mut socket, if ready { &["ok"] } else { &["error", "the sound relay did not start"] })?;
+            }
             ["close", name] => {
                 if let Some(mut child) = windows.remove(name) {
                     let _ = (child.kill(), child.wait(), std::fs::remove_file(up(name)));
+                }
+                if let Some(mut child) = windows.remove(&format!("{name}.sound")) {
+                    let _ = (child.kill(), child.wait(), std::fs::remove_file(format!("/run/cells/sound/{name}.pw")));
                 }
                 control::send(&mut socket, &["ok"])?;
             }

@@ -1,0 +1,62 @@
+; Domain for vhost-device-sound, a qube's sound backend (cells-sound@ID). It parses the qube's virtio-snd queues and
+; plays into the desktop's PipeWire through the session's relay (cells::sound).
+(type cells_sound_t)
+(type cells_sound_exec_t)
+(roletype object_r cells_sound_exec_t)
+(roletype system_r cells_sound_t)
+(typeattributeset domain (cells_sound_t))
+(typeattributeset file_type (cells_sound_exec_t))
+(typeattributeset exec_type (cells_sound_exec_t))
+; Each qube's backend runs at the qube's category (SELinuxContext= in its unit).
+(typeattributeset mcs_constrained_type (cells_sound_t))
+(filecon "/usr/bin/vhost-device-sound" file (system_u object_r cells_sound_exec_t ((s0) (s0))))
+
+(allow init_t cells_sound_exec_t (file (getattr open read execute map)))
+(allow init_t cells_sound_t (process (transition signal sigkill signull getattr siginh)))
+(allow init_t cells_sound_t (process2 (nnp_transition nosuid_transition)))
+(allow cells_sound_t cells_sound_exec_t (file (entrypoint getattr open read execute map)))
+(allow cells_sound_t init_t (unix_stream_socket (getattr read write)))
+
+; The session's relay to PipeWire (labelled by cellsd), served by cellctl in the session.
+(type cells_pipewire_t)
+(roletype object_r cells_pipewire_t)
+(typeattributeset file_type (cells_pipewire_t))
+(typeattributeset non_auth_file_type (cells_pipewire_t))
+(typeattributeset non_security_file_type (cells_pipewire_t))
+(allow cells_sound_t cells_pipewire_t (sock_file (getattr write)))
+(allow cells_sound_t unconfined_t (unix_stream_socket (connectto)))
+
+; Its vhost-user socket, in /run/cells/sound, which only the qube's VMM may use (labelled by cellsd).
+(type cells_sound_device_t)
+(roletype object_r cells_sound_device_t)
+(typeattributeset file_type (cells_sound_device_t))
+(typeattributeset non_auth_file_type (cells_sound_device_t))
+(typeattributeset non_security_file_type (cells_sound_device_t))
+(allow cells_sound_t cells_run_t (dir (search write add_name remove_name)))
+(allow cells_sound_t cells_run_t (sock_file (create setattr unlink)))
+(allow cells_sound_t cells_sound_device_t (sock_file (getattr unlink)))
+(allow cells_crosvm_t cells_sound_device_t (sock_file (getattr write)))
+(allow cells_crosvm_t cells_sound_t (unix_stream_socket (connectto)))
+
+; Found in a logging-mode boot. Its own name: DynamicUser users are looked up through systemd's userdb.
+(allow cells_sound_t passwd_file_t (file (getattr open read)))
+(allow cells_sound_t systemd_userdbd_runtime_t (dir (getattr open read search)))
+(allow cells_sound_t systemd_userdbd_runtime_t (lnk_file (read)))
+(allow cells_sound_t systemd_userdbd_runtime_t (sock_file (getattr read write)))
+(allow cells_sound_t systemd_userdbd_t (unix_stream_socket (connectto)))
+(allow cells_sound_t init_t (unix_stream_socket (connectto ioctl)))
+; Logging, and the resource limits PipeWire's client raises for itself.
+(allow cells_sound_t self (unix_dgram_socket (create getattr read setattr write)))
+(allow cells_sound_t init_var_run_t (dir (search)))
+(allow cells_sound_t syslogd_var_run_t (dir (search)))
+(allow cells_sound_t self (process (setrlimit)))
+; Shared memory: the qube's memory from crosvm, and PipeWire's buffers through the relay.
+(allow cells_sound_t tmpfs_t (file (getattr map read write)))
+(allow cells_sound_t user_tmp_t (file (getattr map read write)))
+; PipeWire asks rtkit for realtime priority over the system bus. A qube's backend has no business there: refused,
+; and not logged; it runs at normal priority.
+(dontaudit cells_sound_t system_dbusd_var_run_t (dir (search)))
+(dontaudit cells_sound_t system_dbusd_var_run_t (sock_file (write)))
+(dontaudit cells_sound_t system_dbusd_t (unix_stream_socket (connectto)))
+(dontaudit cells_sound_t system_dbusd_t (dbus (send_msg)))
+(dontaudit cells_sound_t rtkit_daemon_t (dbus (send_msg)))

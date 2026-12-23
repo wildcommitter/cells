@@ -10,5 +10,6 @@ RUN set -eux; cd /usr/share/cells-test; systemd-sysusers; \
     printf '[Autologin]\nUser=tester\nSession=niri.desktop\n' > /etc/sddm.conf.d/99-test.conf; \
     cp cells-test*.service /usr/lib/systemd/system/; systemctl enable cells-test.service; \
     \
+    install -Dm644 -t /etc/pipewire/pipewire.conf.d pipewire/90-cells-test-sink.conf; \
     cp cells/qubes.d/* /etc/cells/qubes.d/; install -d /var/lib/cells/isos; mv isos/*.iso /var/lib/cells/isos/; cp cells/policy.d/* /etc/cells/policy.d/; echo all > /etc/cells/sys-usb.conf; \
     if [ "$PERMISSIVE" != 0 ]; then d=$PERMISSIVE; [ "$d" = 1 ] && d=cells_crosvm_t; for t in $(echo "$d" | tr , ' '); do echo "(typepermissive $t)"; done > /tmp/cells_permissive.cil; semodule -N -D -i /tmp/cells_permissive.cil; fi

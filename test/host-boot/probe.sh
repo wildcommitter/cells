@@ -82,6 +82,20 @@ is "network qubes' VMMs run under systemd's filters" "$(systemctl show -p Memory
 is "Cloud Hypervisor runs in its own SELinux domain" "$(ps -eo label=,comm= | awk '$2 ~ /^cloud-hyper/ {print $1}' | cut -d: -f3 | sort -u)" "cells_ch_t"
 # Shared folders: personal shares read and write, vault read only, deb not at all (no rule).
 run personal 'mkdir -p Shared; echo from-personal > Shared/note' > /dev/null; run vault 'mkdir -p Shared; echo from-vault > Shared/note' > /dev/null
+# Audio (personal has audio = true): a playback-only card, played by a backend of its own into the desktop's PipeWire.
+is "personal's sound card plays, and has no microphone" "$(run personal 'grep -c playback /proc/asound/pcm; grep -c capture /proc/asound/pcm' | tr '\n' ' ')" "1 0 "
+is "its backend runs as a user of its own, at its category" "$(ps -eo user:20=,label=,args= | awk '$3 == "/usr/bin/vhost-device-sound" && $5 == "/run/cells/sound/q11.vhost" {split($2, l, ":"); print $1, l[3], l[4] ":" l[5]}')" "cells-snd11 cells_sound_t s0:c11"
+# Wait for the qube's own PipeWire to have its output, then play ten seconds of noise there.
+is "personal's PipeWire has an output" "$(run personal 'for i in $(seq 60); do pw-dump 2>/dev/null | grep -q "\"media.class\": \"Audio/Sink\"" && { echo yes; break; }; sleep 0.5; done')" "yes"
+(run personal 'head -c 1920000 /dev/urandom | timeout 15 pw-cat -p --raw --rate 48000 --channels 2 --format s16 - 2>&1; echo "exit $?"' > /tmp/out/tone.txt 2>&1 &)
+# The test desktop plays nothing else, so a running output stream in its graph is personal's.
+playing() { pw-dump 2>/dev/null | python3 -Ic 'import json,sys
+print(sum(1 for o in json.load(sys.stdin) if o.get("type") == "PipeWire:Interface:Node" and (o.get("info") or {}).get("props", {}).get("media.class") == "Stream/Output/Audio" and (o.get("info") or {}).get("state") == "running"))' 2>/dev/null || echo 0; }
+for _ in $(seq 40); do [ "$(playing)" -gt 0 ] && break; sleep 0.25; done
+is "a tone in personal reaches the desktop's PipeWire" "$([ "$(playing)" -gt 0 ] && echo yes)" "yes"
+pw-dump > /tmp/out/pw-dump.json 2>&1
+for _ in $(seq 60); do grep -q '^exit' /tmp/out/tone.txt 2>/dev/null && break; sleep 0.5; done
+is "and the qube plays it without an error" "$(cat /tmp/out/tone.txt)" "exit 0"
 is "a shared folder mounts and reads" "$(run work 'cells-agent mount personal 2>&1 >/dev/null; cat Shared/personal/note')" "*from-personal"
 is "and writes back" "$(run work 'echo from-work > Shared/personal/reply') $(run personal 'cat Shared/reply')" " from-work"
 is "a read-only share refuses writes in the storage qube" "$(run work 'cells-agent mount vault --read-only > /dev/null 2>&1; cat Shared/vault/note; (echo x > Shared/vault/new) 2>/dev/null && echo written; true') $(run vault 'ls Shared')" "from-vault note"

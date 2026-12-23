@@ -7,5 +7,6 @@ pub mod policy;
 pub mod launch;
 pub mod qube;
 pub mod request;
+pub mod sound;
 pub mod stream;
 pub mod usb;
