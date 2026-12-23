@@ -297,7 +297,10 @@ Until 2026-12-23 the network qubes' unit (cells-sys@) had these lines after its 
 ignores them, so sys-net, sys-firewall and sys-usb ran without them; the host test now checks that they apply.
 Standalone qubes run in cells-standalone@ instead: QEMU needs no namespaces or capabilities, so it gets no capabilities,
 no new privileges, only /dev/kvm and /dev/net/tun, and the Protect* options, but writable executable memory stays
-allowed, because Mesa's software rendering (llvmpipe and softpipe alike) crashes without it.
+allowed, because Mesa's software rendering (llvmpipe and softpipe alike) crashes without it. Tried on 2026-12-23,
+without the GPU: `SDL_RENDER_DRIVER=software` still presents the window through GL under Wayland, so Mesa's llvmpipe
+compiles code and QEMU crashes on the execmem denial; softpipe with `DRAW_USE_LLVM=0` no longer needs it, but SDL then
+shows no window at all, silently. Closing the gap needs another way to show the screen (a viewer outside QEMU).
 cells-wlproxy restricts itself with Landlock once its sockets are open: no file access at all, no new privileges.
 cells-wlproxy has its own SELinux domain too (above). A domain change on exec closes every inherited file the new domain
 may not use, without a log entry: here that was the pipe that keeps niri's restricted socket open, and no window
