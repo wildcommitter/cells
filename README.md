@@ -21,8 +21,8 @@ host only draws their windows. The host has no network of its own.
 - **Updates:** signed with your own key (cosign). The host refuses images that aren't.
 
 ## Status
-It ran in QEMU, and the tests passed there with SELinux enforcing. **Per-qube SELinux categories, IPv6 and the
-lab network are newer than that run and have not passed the full host boot test yet.** **Nothing has run on real hardware yet.**
+It runs in QEMU. The full host boot test passes there with SELinux enforcing, and covers per-qube SELinux categories,
+IPv6 and the lab network. **Nothing has run on real hardware yet.**
 [`docs/REAL_HARDWARE.md`](docs/REAL_HARDWARE.md) lists what to check first. Don't rely on it before then; the known
 gaps are in [`docs/THREAT_MODEL.md`](docs/THREAT_MODEL.md).
 
