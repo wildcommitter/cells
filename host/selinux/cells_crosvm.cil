@@ -5,7 +5,6 @@
 (type cells_crosvm_exec_t)
 (roletype object_r cells_crosvm_exec_t)
 (roletype system_r cells_crosvm_t)
-(roletype unconfined_r cells_crosvm_t)
 (typeattributeset domain (cells_crosvm_t))
 ; Each qube's VMM runs at a category of its own (qube::level); this makes SELinux enforce it.
 (typeattributeset mcs_constrained_type (cells_crosvm_t))
@@ -17,10 +16,7 @@
 (typeattributeset mcs_constrained_type (cells_crosvm_t))
 (filecon "/usr/bin/crosvm" file (system_u object_r cells_crosvm_exec_t ((s0) (s0))))
 
-(allow unconfined_t cells_crosvm_exec_t (file (getattr open read execute map)))
-(allow unconfined_t cells_crosvm_t (process (transition signal sigkill signull getattr)))
 (allow cells_crosvm_t cells_crosvm_exec_t (file (entrypoint getattr open read execute map)))
-(typetransition unconfined_t cells_crosvm_exec_t process cells_crosvm_t)
 
 (allow cells_crosvm_t self (user_namespace (create)))
 (allow cells_crosvm_t self (cap_userns (sys_admin setuid setgid setpcap)))
@@ -97,9 +93,6 @@
 (allow cells_crosvm_t unconfined_service_t (tun_socket (relabelfrom)))
 (allow cells_crosvm_t self (tun_socket (create relabelto)))
 (allow cells_crosvm_t self (udp_socket (create ioctl)))
-; Session crosvm (unconfined_u) attaches taps made by a system service (system_u).
-; TODO(cellsd): drop once a system service starts app qubes.
-(typeattributeset can_change_object_identity (cells_crosvm_t))
 ; vsock to a qube, and standard output to the journal.
 (allow cells_crosvm_t vhost_device_t (chr_file (ioctl open read write)))
 (allow cells_crosvm_t init_t (unix_stream_socket (getattr ioctl read write)))
