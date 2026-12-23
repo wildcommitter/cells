@@ -26,7 +26,7 @@
 (roletype object_r cells_iso_t)
 (typeattributeset file_type (cells_iso_t))
 (typeattributeset non_auth_file_type (cells_iso_t))
-(typeattributeset non_security_file_type (cells_iso_t))
+; Not non_security_file_type, as for qube disks (cells_crosvm.cil).
 (filecon "/var/lib/cells/isos(/.*)?" any (system_u object_r cells_iso_t ((s0) (s0))))
 (allow cells_qemu_t cells_var_lib_t (dir (search)))
 (allow cells_qemu_t cells_image_t (file (getattr lock open read write)))

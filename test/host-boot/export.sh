@@ -25,6 +25,9 @@ at() { journalctl -b -o short-monotonic --no-pager | grep -m1 -E "$1" | sed -E '
 host=$(at "xhci_hcd $usbaddr"); stub=$(at "usb-claim: $usbaddr belongs to sys-usb \(pci-stub\)"); root=$(at "Switching root")
 check "the host's USB driver had sys-usb's controller in the initramfs" "$([ -n "$host" ] && [ -n "$root" ] && [ "$host" -lt "$root" ] && echo yes)" yes
 check "and pci-stub took it there, before the switch to the real root" "$([ -n "$stub" ] && [ "$host" -lt "$stub" ] && [ "$stub" -lt "$root" ] && echo yes)" yes
+# Confined base services that may write any ordinary file (non_security_file_type) may not write a qube's disk.
+disk=$(stat -c %C /var/lib/cells/private/work.img)
+check "abrt and chronyc may not write a qube's disk" "$(allowed system_u:system_r:abrt_dump_oops_t:s0 "$disk" file write) $(allowed system_u:system_r:chronyc_t:s0 "$disk" file write)" "no no"
 mkdir -p /run/results; cp /tmp/out/* /run/results/ 2>/dev/null
 cd /run/results || exit 1
 { getenforce; cat /proc/cmdline; for m in kvm_intel kvm_amd; do cat /sys/module/$m/parameters/nested 2>/dev/null; done; uptime; systemctl --failed --no-legend; } > host.txt

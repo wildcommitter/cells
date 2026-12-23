@@ -305,6 +305,11 @@ running qubes never share an id. `/usr/libexec/cells/qube` sets the type and lev
 start if that fails. Shared files stay at `s0` (kernels, templates, ISOs): a VMM may read them, not change them.
 - Fedora checks categories only for types with the attribute `mcs_constrained_type`. Without it nothing is enforced.
 - Disks at rest are `cells_var_lib_t`, which no VMM may open, so a missing or reset label fails closed.
+- Disk types (`cells_var_lib_t`, `cells_image_t`, `cells_iso_t`) lack `non_security_file_type`: Fedora lets abrt,
+  chronyc, rpmdb and D-Bus write any such file, and Samba, FTP, glusterd and rsync behind booleans. They keep
+  `non_auth_file_type`, which systemd-tmpfiles needs, and `cells_var_lib_t` keeps `mountpoint`: without it systemd
+  cannot bind-mount its folders for units with `ReadWritePaths=`, and no qube starts. The host test asks the policy whether abrt and chronyc may write
+  work's disk.
 - The host boot test runs a stand-in with crosvm's label, as root, against its own disk, another qube's and one at rest.
 - Installer ISOs are `cells_iso_t`, read only for QEMU. An ISO moved in with `mv` keeps its old label: copy it in, or
   run `restorecon` on it.

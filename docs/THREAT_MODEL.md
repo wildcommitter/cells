@@ -55,7 +55,7 @@ read the clipboard of other qubes, or use another qube's services without permis
 | `getrandom`, `pipe` in crosvm's device filters | crosvm | hardened_malloc and pasting need them. |
 | `getrandom`, non-executable `mprotect` in Cloud Hypervisor's helper threads | Cloud Hypervisor | hardened_malloc needs them. |
 | Local container storage accepts only `localhost/cells-host` signed with the owner's key | Whole host | Updates come from local storage. The host cannot run other containers. |
-| `cells_var_lib_t` has the attributes of ordinary service data | qube disks | So systemd can manage them; some confined services may write them. To tighten. |
+| Qube disks are not ordinary service data | qube disks | `cells_var_lib_t`, `cells_image_t` and `cells_iso_t` lack `non_security_file_type`, so confined services that may write any ordinary file cannot write them. systemd-tmpfiles still can (`non_auth_file_type`), and rsync with `rsync_full_access` on. |
 
 ## Known gaps, to close before relying on it
 1. crosvm's and Cloud Hypervisor's main processes now have a systemd system-call filter and no writable executable

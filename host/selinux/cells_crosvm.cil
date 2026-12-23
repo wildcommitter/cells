@@ -65,13 +65,15 @@
 ; Shared memory that arrives over that socket as an open file. No open and no create.
 (allow cells_crosvm_t user_tmp_t (file (getattr map read write)))
 
-; Qube disks.
+; Qube disks. Not non_security_file_type: Fedora lets many confined services write any such file (abrt, chronyc,
+; rpmdb, D-Bus; Samba, FTP, glusterd and rsync behind booleans), and none of them has business with a qube's disk.
+; Still non_auth_file_type, which systemd-tmpfiles needs (and rsync with rsync_full_access, off by default).
 (type cells_var_lib_t)
 (roletype object_r cells_var_lib_t)
 ; The attributes of ordinary service data, so systemd and systemd-tmpfiles can manage it.
 (typeattributeset file_type (cells_var_lib_t))
 (typeattributeset non_auth_file_type (cells_var_lib_t))
-(typeattributeset non_security_file_type (cells_var_lib_t))
+; systemd bind-mounts its folders for units with ReadWritePaths= (qubes, sys-net, sys-usb).
 (typeattributeset mountpoint (cells_var_lib_t))
 (filecon "/var/lib/cells(/.*)?" any (system_u object_r cells_var_lib_t ((s0) (s0))))
 (allow cells_crosvm_t cells_var_lib_t (dir (search getattr)))
@@ -82,7 +84,6 @@
 (roletype object_r cells_image_t)
 (typeattributeset file_type (cells_image_t))
 (typeattributeset non_auth_file_type (cells_image_t))
-(typeattributeset non_security_file_type (cells_image_t))
 (allow cells_crosvm_t cells_image_t (file (open read write getattr lock ioctl)))
 
 ; Network qubes: systemd runs a small script (unconfined_service_t), which starts crosvm.
