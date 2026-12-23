@@ -22,5 +22,7 @@ QEMU cannot test these. Check them on the machine before trusting it.
 ## sys-usb
 - [ ] `lspci -D | grep USB`, and `ls /sys/bus/pci/devices/ADDR/iommu_group/devices` for each: pick a controller in a
       group of its own that has no keyboard or mouse on it. Put its address in `/etc/cells/sys-usb.conf`, reboot.
+- [ ] With the disk encrypted: a USB keyboard or FIDO2 token on that controller still answers the unlock prompt, and
+      `journalctl -b -k | grep usb-claim` shows it handed to pci-stub in the initramfs.
 - [ ] `cellctl usb list` shows a stick plugged into it; the tray icon lists it; attach it to a qube, read a file, detach.
 - [ ] The keyboard still works on the host.

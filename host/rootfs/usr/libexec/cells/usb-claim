@@ -2,11 +2,16 @@
 # Hands the USB controllers named in /etc/cells/sys-usb.conf to vfio-pci, for sys-usb. Runs as root before it.
 # The file lists PCI addresses (0000:00:14.0), one a line, or the word "all"; # starts a comment.
 # Only listed controllers move: a USB keyboard on one of them stops working on the host (no input proxy yet).
+#   usb-claim              move them to vfio-pci, from whichever driver holds them (before sys-usb starts)
+#   usb-claim --stub ROOT  hide them from the host with pci-stub, which is built into the kernel. The initramfs runs
+#                          this once the root file system (ROOT) is unlocked and mounted: until then a USB keyboard
+#                          or token on them can answer the unlock prompt. See dracut/modules.d/90cells-usb.
 set -euo pipefail
-conf=/etc/cells/sys-usb.conf
+conf=/etc/cells/sys-usb.conf driver=vfio-pci
+if [ "${1:-}" = --stub ]; then conf=${2:?}/etc/cells/sys-usb.conf driver=pci-stub; fi
 mapfile -t wanted < <(sed 's/#.*//' "$conf" | tr -s ' \t' '\n' | grep -v '^$' || true)
 [ ${#wanted[@]} -gt 0 ] || { echo "usb-claim: $conf names no controller" >&2; exit 1; }
-modprobe vfio-pci
+[ $driver = pci-stub ] || modprobe vfio-pci
 claimed=0
 for dev in /sys/bus/pci/devices/*; do
   addr=${dev##*/}
@@ -20,10 +25,10 @@ for dev in /sys/bus/pci/devices/*; do
     [[ $(< "$other/class") == 0x0604* ]] && continue
     echo "usb-claim: $addr shares its IOMMU group with $o; not claimed" >&2; continue 2
   done
-  echo vfio-pci > "$dev/driver_override"
-  [ -e "$dev/driver" ] && [ "$(basename "$(readlink "$dev/driver")")" != vfio-pci ] && echo "$addr" > "$dev/driver/unbind"
+  echo $driver > "$dev/driver_override"
+  [ -e "$dev/driver" ] && [ "$(basename "$(readlink "$dev/driver")")" != $driver ] && echo "$addr" > "$dev/driver/unbind"
   echo "$addr" > /sys/bus/pci/drivers_probe
-  [ "$(basename "$(readlink "$dev/driver")")" = vfio-pci ] || { echo "usb-claim: $addr did not bind to vfio-pci" >&2; continue; }
-  echo "usb-claim: $addr belongs to sys-usb"; claimed=$((claimed + 1))
+  [ "$(basename "$(readlink "$dev/driver")")" = $driver ] || { echo "usb-claim: $addr did not bind to $driver" >&2; continue; }
+  echo "usb-claim: $addr belongs to sys-usb ($driver)"; claimed=$((claimed + 1))
 done
 [ $claimed -gt 0 ] || { echo "usb-claim: no controller claimed" >&2; exit 1; }

@@ -342,8 +342,15 @@ connection; both kernels let go, and sys-usb gives the device back to the usb dr
 Everything sys-usb says (bus ids, ids, names) is checked and cut to safe characters in cellsd (src/usb.rs) before
 cellctl or the tray sees it. The tray (cells-tray, ksni) is the devices icon in Noctalia's bar: a submenu per device,
 "Attach to" each qube, a check against the one that has it, and Detach.
-Gap: Fedora builds the xHCI driver into the kernel, so the host binds a controller at boot until usb-claim moves
-it: devices plugged in at boot are seen by the host for a few seconds. Qubes hides controllers in the initramfs.
+Fedora builds the USB host drivers into the kernel, so the host binds every controller when the bus is scanned.
+Hiding them then (`pci-stub.ids=` on the kernel command line) was tried and dropped: a USB keyboard or FIDO2 token
+on them could no longer answer the disk's unlock prompt. Instead the initramfs hands them over once the root file
+system is unlocked and mounted: a dracut module (`90cells-usb`, pre-pivot) runs `usb-claim --stub /sysroot`, which
+gives the listed controllers to pci-stub (built into the kernel, so no module is needed there); after boot usb-claim
+moves them to vfio-pci. The image rebuilds the initramfs with the base image's own recorded dracut arguments plus
+this module. Gap: a device plugged in at boot meets the host's USB stack until the end of the initramfs. The host
+test has no encrypted root; it checks from the journal that the host's driver had the controller in the
+initramfs and that pci-stub took it there, before the switch to the real root.
 
 ## Cloud Hypervisor in its own SELinux domain
 `host/selinux/cells_ch.cil`: `/usr/bin/cloud-hypervisor` runs as `cells_ch_t`, entered from the unit's script. Its rules

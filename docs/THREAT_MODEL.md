@@ -67,8 +67,9 @@ read the clipboard of other qubes, or use another qube's services without permis
    not stop a bug in KVM itself, which lands in the host's kernel.
 3. Standalone qubes' QEMU may map writable executable memory: Mesa draws its window in software and needs it.
 4. The private signing key has no password, and lives on the build machine.
-5. USB controllers for sys-usb are taken from the host after boot, not hidden in the initramfs: a device plugged in at
-   boot meets the host's USB stack for a few seconds. And there is no USB input proxy: keyboards stay on the host.
+5. sys-usb's controllers leave the host at the end of the initramfs, once the root file system is unlocked, not when
+   the bus is scanned: a USB keyboard or token on them must answer the unlock prompt. A device plugged in at boot
+   meets the host's USB stack until then. And there is no USB input proxy: keyboards stay on the host.
 6. Nothing has run on the real hardware, including a Qubes OS 4.3 install in a standalone qube; see `REAL_HARDWARE.md`.
 
 (secureblue's audit has now been run; its results are below.)

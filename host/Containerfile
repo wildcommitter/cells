@@ -63,6 +63,12 @@ RUN set -eux; \
       case ${f##*/} in at-spi-dbus-bus.desktop|xdg-user-dirs.desktop) ;; *) sed -i '/^\[Desktop Entry\]/a Hidden=true' "$f" ;; esac; \
     done; \
     systemctl mask NetworkManager.service NetworkManager-dispatcher.service NetworkManager-wait-online.service; \
+    # The initramfs again, with the base image's own dracut arguments (it records them), plus cells-usb from
+    # dracut.conf.d: sys-usb's controllers leave the host once the root file system is unlocked.
+    kver=$(ls /usr/lib/modules); img=/usr/lib/modules/$kver/initramfs.img; \
+    args=$(lsinitrd "$img" | sed -n 's/^Arguments: //p' | head -1); [ -n "$args" ]; \
+    # /root points to /var/roothome, which exists only on an installed system: without it dracut fails to copy /root.
+    mkdir /var/roothome; eval "dracut $args -f $img"; rmdir /var/roothome; lsinitrd "$img" | grep -q cells-usb-hide; \
     dnf clean all; \
     rm -rf /tmp/build /tmp/selinux /var/log/dnf5.log* /var/lib/dnf /var/cache/libdnf5
 RUN bootc container lint

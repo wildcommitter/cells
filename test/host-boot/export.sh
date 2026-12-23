@@ -18,6 +18,13 @@ check "each network qube's devices carry its category" "${net##*:} ${usb##*:}" "
 ch=system_u:system_r:cells_ch_t:s0:c5
 check "sys-usb's VMM may use its controller" "$(allowed $ch "$usb" chr_file read) $(allowed $ch "$usb" chr_file write)" "yes yes"
 check "but SELinux refuses it sys-net's card" "$(allowed $ch "$net" chr_file read) $(allowed $ch "$net" chr_file write)" "no no"
+# sys-usb's controller: the host's USB driver had it in the initramfs (a keyboard there could unlock the disk), and
+# usb-claim gave it to pci-stub there, before the switch to the real root. Times are seconds since boot.
+usbaddr=$(for d in /sys/bus/pci/devices/*; do [[ $(< $d/class) == 0x0c03* ]] && basename $d; done | head -1)
+at() { journalctl -b -o short-monotonic --no-pager | grep -m1 -E "$1" | sed -E 's/^\[ *([0-9]+)\.([0-9]+)\].*/\1\2/'; }
+host=$(at "xhci_hcd $usbaddr"); stub=$(at "usb-claim: $usbaddr belongs to sys-usb \(pci-stub\)"); root=$(at "Switching root")
+check "the host's USB driver had sys-usb's controller in the initramfs" "$([ -n "$host" ] && [ -n "$root" ] && [ "$host" -lt "$root" ] && echo yes)" yes
+check "and pci-stub took it there, before the switch to the real root" "$([ -n "$stub" ] && [ "$host" -lt "$stub" ] && [ "$stub" -lt "$root" ] && echo yes)" yes
 mkdir -p /run/results; cp /tmp/out/* /run/results/ 2>/dev/null
 cd /run/results || exit 1
 { getenforce; cat /proc/cmdline; for m in kvm_intel kvm_amd; do cat /sys/module/$m/parameters/nested 2>/dev/null; done; uptime; systemctl --failed --no-legend; } > host.txt
