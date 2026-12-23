@@ -44,6 +44,9 @@ const USAGE: &str = "usage: cellctl COMMAND
   start NAME               start a qube and wait until it is ready
   stop NAME                shut a qube down
   run NAME COMMAND...      run a shell command in a qube, starting it if needed
+  copy-to NAME FILE...     copy files from the host into the qube's ~/Incoming/host-N (policy: cells.HostCopyTo)
+  copy-from NAME PATH      copy one file from the qube to ~/QubeIncoming/NAME/ here (policy: cells.HostCopyFrom);
+                           it is the qube's data: open it with care
   run @dispvm:NAME CMD...  the same in a new disposable, deleted when the command ends
   copy                     take the text from the focused qube's clipboard (Ctrl+Shift+C)
   paste                    give it to the focused qube, once (Ctrl+Shift+V)
@@ -71,6 +74,8 @@ fn main() {
             Ok(())
         }),
         ["run", name, ref command @ ..] if !command.is_empty() => shell(name, &command.join(" ")),
+        ["copy-to", name, ref paths @ ..] if !paths.is_empty() => copy_to(name, paths),
+        ["copy-from", name, path] => copy_from(name, path),
         ["usb", "list"] => print_request(&["usb-list"]),
         // Started by the session for a qube with audio: see cells::sound.
         ["sound-relay", listen] => pipewire_socket().and_then(|target| cells::sound::serve(Path::new(listen), &target)),
@@ -109,6 +114,66 @@ fn request(words: &[&str]) -> io::Result<(BufReader<UnixStream>, UnixStream)> {
         Some(answer) if answer[0] == "ok" => Ok((reader, socket)),
         Some(answer) => Err(io::Error::other(answer[1..].join(" "))),
         None => Err(io::Error::other("cellsd closed the connection")),
+    }
+}
+
+/// Files into a qube, in the file-copy stream its receiver checks (cells::files).
+fn copy_to(name: &str, paths: &[&str]) -> io::Result<()> {
+    let paths: Vec<std::path::PathBuf> = paths.iter().map(std::path::PathBuf::from).collect();
+    let (mut from, mut to) = request(&["copy-to", name])?;
+    cells::files::send(&paths, &mut to)?;
+    to.shutdown(Shutdown::Write)?;
+    let mut answer = String::new();
+    (&mut from).take(16).read_to_string(&mut answer)?;
+    if answer.trim() != "ok" {
+        return Err(io::Error::other(format!("{name} did not take the files")));
+    }
+    println!("sent to {name}: ~/Incoming/host-N");
+    Ok(())
+}
+
+/// One file from a qube. Its bytes are written unread, under a name made here from the path asked for, never one the
+/// qube chose, in a folder of the qube's own; the file is new, not executable, and at most MAX_TO_HOST.
+fn copy_from(name: &str, path: &str) -> io::Result<()> {
+    use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+    if !valid_name(name) {
+        return Err(io::Error::other("bad qube name"));
+    }
+    let (mut from, _to) = request(&["copy-from", name, path])?;
+    let mut status = Vec::new();
+    for _ in 0..16 {
+        let mut b = [0u8];
+        if from.read(&mut b)? == 0 || b[0] == b'\n' {
+            break;
+        }
+        status.push(b[0]);
+    }
+    if status != b"ok" {
+        return Err(io::Error::other(format!("{name} has no such file, or did not send it")));
+    }
+    let base: String = Path::new(path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+        .chars().filter(|c| c.is_ascii_alphanumeric() || "._-".contains(*c)).take(100).collect();
+    let base = if base.is_empty() || base.starts_with('.') { format!("file{base}") } else { base };
+    let dir = Path::new(&env::var("HOME").map_err(io::Error::other)?).join("QubeIncoming").join(name);
+    std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&dir)?;
+    let (mut file, target) = (1..1000)
+        .map(|n| if n == 1 { dir.join(&base) } else { dir.join(format!("{base}-{n}")) })
+        .find_map(|p| std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&p).ok().map(|f| (f, p)))
+        .ok_or_else(|| io::Error::other("too many files of that name"))?;
+    let copied = io::copy(&mut (&mut from).take(cells::files::MAX_TO_HOST + 1), &mut file);
+    match copied {
+        Ok(n) if n <= cells::files::MAX_TO_HOST => {
+            println!("{}", target.display());
+            Ok(())
+        }
+        Ok(_) => {
+            let _ = std::fs::remove_file(&target);
+            Err(io::Error::other("the file is larger than 1 GiB: not kept"))
+        }
+        Err(e) => {
+            let _ = std::fs::remove_file(&target);
+            Err(e)
+        }
     }
 }
 

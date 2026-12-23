@@ -1,6 +1,10 @@
 # SERVICE        SOURCE   TARGET    ACTION     First match wins; anything not listed is denied.
 # Put your own rules in a file that sorts before this one, such as 10-mine.policy.
 cells.Filecopy   @anyvm   @anyvm    ask
+# Files between the host and a qube, started by the host's user only (cellctl copy-to, copy-from). These rules must
+# name the service and host itself. A file from a qube is its data on the host: deny or ask for the ones you mistrust.
+cells.HostCopyTo   host     @anyvm   ask
+cells.HostCopyFrom @anyvm   host     ask
 # A disposable sees only the file or address it was given, and is gone when it is closed.
 cells.OpenInVM   @anyvm   @dispvm   allow
 cells.OpenURL    @anyvm   @dispvm   allow

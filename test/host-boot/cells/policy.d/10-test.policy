@@ -4,3 +4,7 @@ cells.Filecopy work @dispvm allow
 cells.SshAgent work vault ask
 cells.Sftp work personal allow
 cells.SftpRead work vault allow
+# Files between the host and qubes: work allowed both ways, vault refused, the rest asks (50-default).
+cells.HostCopyTo   host  work  allow
+cells.HostCopyFrom work  host  allow
+cells.HostCopyFrom vault host  deny

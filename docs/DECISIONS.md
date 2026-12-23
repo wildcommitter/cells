@@ -367,6 +367,18 @@ keyboard and refuses the mouse in its input.conf (so no prompt meets the probe's
 Shift presses injected through QEMU reach the host's virtual keyboard. A socket unit's listening socket gets its
 service's SELinux label, so systemd (`init_t`) must be allowed to make it and its file in /run/cells.
 
+## Files between the host and qubes
+`cellctl copy-to QUBE FILE...` puts host files into the qube's `~/Incoming/host-N` through its own file-copy
+receiver, which checks every name. `cellctl copy-from QUBE PATH` fetches one file: the qube's `cells.HostSend`
+answers `ok` and the bytes; cellsd passes at most 1 GiB to cellctl unread, and cellctl writes it as a new file of mode
+0600 in `~/QubeIncoming/QUBE/`, named from the last part of the path the host's user typed, never from anything the
+qube sent, and never over an existing file. Only the host's user starts either; a qube cannot push a file to the host.
+Both are policy services, `cells.HostCopyTo` (host to a qube) and `cells.HostCopyFrom` (a qube to the host), ask by
+default. They are the only services that may involve the host, and only through rules that name the service and
+`host` itself: a `*` service and `@anyvm` never match it. The control socket's `call` used to reach any service of a
+qube as the host, so it would have gone around this; it now reaches only `cells.Shell` (cellctl run). The host test
+copies both ways with work, is refused by vault, and checks the name and `call`.
+
 ## Random MACs in sys-net
 Checked: the passed-through card comes up with a random address (3e:27:70:26:6b:17), not its own (52:54:00:12:34:56).
 sys-net logs both at boot.

@@ -1,0 +1,9 @@
+#!/bin/sh
+# One file of this qube for the host (cellctl copy-from): the host asked for it, and names it on its side itself.
+# Only the host may ask; a path without a leading / is in the home directory.
+[ "$CELLS_SOURCE" = host ] || exit 1
+IFS= read -r path || exit 1
+case $path in /*) ;; *) path=$HOME/$path ;; esac
+[ -f "$path" ] && [ -r "$path" ] || { echo error; exit 1; }
+echo ok
+exec cat -- "$path"

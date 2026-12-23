@@ -38,6 +38,15 @@ run work 'cells-agent copy vault d; echo $?' > /tmp/out/ask2 & p=$!; for _ in $(
 touch "$XDG_RUNTIME_DIR/cells-yes"; pkill swaynag; wait $p # what the Allow button does
 is "Allow means yes" "$(< /tmp/out/ask2) $(run vault 'cat Incoming/work-1/d/f')" "0 hello"
 is "a guest cannot use the host's shell service" "$(run work 'echo id | cells-agent call cells.Shell personal; echo $?')" "*refused*1"
+# Files between the host and qubes (cellctl copy-to, copy-from), under policy: work allowed, vault refused.
+printf 'from the host\n' > /tmp/out/to-work.txt
+is "copy-to puts a host file into work's Incoming" "$(cellctl copy-to work /tmp/out/to-work.txt 2>&1 | head -1) $(run work 'cat Incoming/host-*/to-work.txt')" "sent to work*from the host"
+run work 'printf "from work\n" > for-host.txt' > /dev/null
+got=$(cellctl copy-from work for-host.txt 2>&1)
+is "copy-from fetches a file of work, under a name the host made" "$got $(cat "$got" 2>&1) $(stat -c %a "$got" 2>&1)" "$HOME/QubeIncoming/work/for-host.txt from work 600"
+is "and the policy refuses vault" "$(cellctl copy-from vault anything 2>&1)" "*refused by policy*"
+is "the host names the copy from the path's last part, and never overwrites" "$(cellctl copy-from work ../user/for-host.txt 2>&1)" "$HOME/QubeIncoming/work/for-host.txt-2"
+is "the host's call reaches only the shell service" "$(python3 -Ic 'import socket; s=socket.socket(socket.AF_UNIX); s.connect("/run/cells/control.sock"); s.sendall(b"call\twork\tcells.Filecopy\n"); print(s.recv(200).decode().strip())')" "error*unknown request*"
 is "a disposable gets its own name" "$(run @dispvm:dvm 'uname -n; echo x > gone; ls')" $'disp200\ngone'
 for _ in $(seq 60); do cellctl list | grep -q '^disp' || break; sleep 0.5; done
 is "it is gone, and the next one starts empty" "$(cellctl list | grep -c '^disp') $(run @dispvm:dvm 'ls' | wc -l)" "0 0"

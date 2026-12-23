@@ -75,7 +75,10 @@ read the clipboard of other qubes, or use another qube's services without permis
    if a qube took it over, it could record from the microphone and other programs' audio, as Qubes' audio daemon
    could. It has its own user, SELinux domain and category, no network, and no microphone stream unless the qube
    has `microphone = true`.
-7. Nothing has run on the real hardware, including a Qubes OS 4.3 install in a standalone qube; see `REAL_HARDWARE.md`.
+7. Files copied from a qube to the host (`cellctl copy-from`) are that qube's data on the host: the host writes them
+   unread, but opening one with a host program is the risk. The policy (`cells.HostCopyFrom`, ask by default) guards
+   against mistakes and scripts, not against the host's own user, who also has `cellctl run`, a shell in any qube.
+8. Nothing has run on the real hardware, including a Qubes OS 4.3 install in a standalone qube; see `REAL_HARDWARE.md`.
 
 (secureblue's audit has now been run; its results are below.)
 

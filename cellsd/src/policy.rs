@@ -45,6 +45,11 @@ pub struct Policy(Vec<Rule>);
 /// The target a request may name for a new disposable.
 pub const NEW_DISPOSABLE: &str = "@dispvm";
 
+/// The only services that may involve the host: files copied to a qube, and from one (cellctl copy-to, copy-from).
+/// Started by the host's user only, never by a qube. A rule for them must name the service and `host` itself: no `*`
+/// service, and `@anyvm` never matches the host.
+pub const HOST_SERVICES: [&str; 2] = ["cells.HostCopyTo", "cells.HostCopyFrom"];
+
 impl Who {
     fn parse(word: &str) -> Result<Who> {
         match word {
@@ -115,13 +120,20 @@ impl Policy {
     }
 
     pub fn decide(&self, service: &str, source: &str, target: &str) -> Action {
-        // Never a rule's business: a qube talking to itself or to the host.
-        if source == target || target == "host" || !valid_service(service) {
+        // Never a rule's business: a qube talking to itself, or to the host other than through HOST_SERVICES.
+        let host = source == "host" || target == "host";
+        if source == target || !valid_service(service) || (host && !HOST_SERVICES.contains(&service)) {
             return Action::Deny;
         }
         self.0
             .iter()
-            .find(|r| r.service.as_deref().is_none_or(|s| s == service) && r.source.matches(source) && r.target.matches(target))
+            .find(|r| {
+                let service_matches = match r.service.as_deref() {
+                    Some(s) => s == service,
+                    None => !host,
+                };
+                service_matches && r.source.matches(source) && r.target.matches(target)
+            })
             .map_or(Action::Deny, |r| r.action)
     }
 }
@@ -146,6 +158,17 @@ mod tests {
         let rules = "cells.Filecopy bank @anyvm deny\ncells.Filecopy @anyvm @anyvm ask # everyone else\n";
         assert_eq!(decide(rules, "cells.Filecopy", "bank", "work"), Action::Deny);
         assert_eq!(decide(rules, "cells.Filecopy", "work", "bank"), Action::Ask);
+    }
+
+    #[test]
+    fn the_host_is_reached_only_through_its_copy_services_named_in_full() {
+        let rules = "cells.HostCopyTo host work allow\ncells.HostCopyFrom @anyvm host ask\ncells.HostCopyFrom vault host deny\n* host @anyvm allow\n";
+        assert_eq!(decide(rules, "cells.HostCopyTo", "host", "work"), Action::Allow);
+        assert_eq!(decide(rules, "cells.HostCopyTo", "host", "personal"), Action::Deny, "a * service never covers the host");
+        assert_eq!(decide(rules, "cells.HostCopyFrom", "work", "host"), Action::Ask);
+        assert_eq!(decide("cells.HostCopyFrom vault host deny\ncells.HostCopyFrom @anyvm host ask\n", "cells.HostCopyFrom", "vault", "host"), Action::Deny);
+        assert_eq!(decide("cells.HostCopyFrom @anyvm @anyvm allow\n", "cells.HostCopyFrom", "work", "host"), Action::Deny, "@anyvm is never the host");
+        assert_eq!(decide("cells.Filecopy host work allow\n", "cells.Filecopy", "host", "work"), Action::Deny, "other services never involve the host");
     }
 
     #[test]

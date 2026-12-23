@@ -19,9 +19,10 @@ use cells::{
     control::{self, SOCKET},
     input::{self, Kind},
     launch::{self, Paths},
-    policy::{Policy, NEW_DISPOSABLE},
+    files,
+    policy::{Action, Policy, NEW_DISPOSABLE},
     qube::{self, Qube, Result, DISPOSABLE_IDS},
-    request::{self, valid_service, AGENT_PORT, HOST_PORT},
+    request::{self, AGENT_PORT, HOST_PORT},
     stream,
     usb,
 };
@@ -722,7 +723,8 @@ impl Daemon {
                 if standalone { Ok(String::new()) } else { self.agent(name).map(|_| String::new()) }
             }),
             ["stop", name] => self.stop(name).map(|()| String::new()),
-            ["call", name, service] if valid_service(service) => match self.call(name, service) {
+            // The host's own shell in a qube (cellctl run). No other service: the copies below have a policy of their own.
+            ["call", name, service] if service == "cells.Shell" => match self.call(name, service) {
                 Ok((name, agent)) => {
                     control::send(&mut writer, &["ok"])?;
                     let _ = stream::splice(writer, agent);
@@ -731,6 +733,32 @@ impl Daemon {
                 }
                 Err(e) => Err(e),
             },
+            // Files from the host into a qube's Incoming/host-N, through its file-copy receiver.
+            ["copy-to", name] => match self.host_copy("cells.HostCopyTo", "host", name).and_then(|()| self.call(name, "cells.Filecopy")) {
+                Ok((name, agent)) => {
+                    control::send(&mut writer, &["ok"])?;
+                    let _ = stream::splice(writer, agent);
+                    broker::Host::done(self, &name);
+                    return Ok(());
+                }
+                Err(e) => Err(e),
+            },
+            // One file from a qube, asked for by the host's user. Its bytes go to cellctl unread, at most MAX_TO_HOST.
+            ["copy-from", name, path] if !path.is_empty() && path.len() <= 4096 => {
+                match self.host_copy("cells.HostCopyFrom", name, "host").and_then(|()| self.call(name, "cells.HostSend")) {
+                    Ok((name, mut agent)) => {
+                        control::send(&mut writer, &["ok"])?;
+                        let sent = agent.write_all(format!("{path}\n").as_bytes()).and_then(|()| agent.shutdown(std::net::Shutdown::Write));
+                        if sent.is_ok() {
+                            // One byte more than the limit, so that cellctl can tell a file that is too large.
+                            let _ = io::copy(&mut (&agent).take(files::MAX_TO_HOST + 64), &mut writer);
+                        }
+                        broker::Host::done(self, &name);
+                        return Ok(());
+                    }
+                    Err(e) => Err(e),
+                }
+            }
             _ => Err("unknown request".into()),
         };
         match answer {
@@ -743,6 +771,19 @@ impl Daemon {
     }
 
     /// The host runs a service in a qube, starting it if needed. `@dispvm:NAME` is a new disposable from NAME.
+    /// cells.HostCopyTo and cells.HostCopyFrom: the policy, and the owner's answer when it says ask.
+    fn host_copy(&self, service: &str, source: &str, target: &str) -> Result<()> {
+        let policy = Policy::load(Path::new(POLICY)).map_err(|e| format!("refused, the policy has an error: {e}"))?;
+        let verdict = match policy.decide(service, source, target) {
+            Action::Allow => Ok(()),
+            Action::Ask if broker::Host::ask(self, service, source, target) => Ok(()),
+            Action::Ask => Err("refused by the user".to_owned()),
+            Action::Deny => Err("refused by policy".to_owned()),
+        };
+        eprintln!("{service} {source} -> {target}: {}", verdict.as_ref().map_or_else(|e| e.as_str(), |()| "allowed"));
+        verdict
+    }
+
     fn call(&self, name: &str, service: &str) -> Result<(String, UnixStream)> {
         let name = match name.strip_prefix("@dispvm:") {
             Some(template) => self.start_disposable(template)?,

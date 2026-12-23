@@ -11,6 +11,8 @@ use std::{
 };
 
 const MAX_NAME: usize = 4096;
+/// The largest file a qube may send the host (cellctl copy-from).
+pub const MAX_TO_HOST: u64 = 1 << 30;
 const MAX_ENTRIES: u32 = 1_000_000;
 
 fn bad(why: &str) -> io::Error {
