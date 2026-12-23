@@ -323,6 +323,17 @@ start if that fails. Shared files stay at `s0` (kernels, templates, ISOs): a VMM
   once, so the host test asks the loaded policy (/sys/fs/selinux/access) instead of trying to open sys-net's card.
   It asks for read and write: Fedora's categories constrain those (and ioctl) for devices, not open alone.
 
+## Audio (in progress)
+The host owns audio (the build prompt), so a qube's sound must reach the desktop's PipeWire through something cells
+controls, in Rust and sandboxed. crosvm's own virtio-snd offers only the null, file and cras (ChromeOS) backends, none
+for PipeWire. It can also take a sound device served by a vhost-user process: rust-vmm's `vhost-device-sound`, in
+Rust, with a PipeWire backend. Fedora packages its source crates (0.3.0), not a binary, so the image builds it from
+them offline, with only the PipeWire backend: it links libpipewire and nothing for ALSA or GStreamer. The build stage
+drops the crate's test-only dependencies (as Fedora's packaging does), installs the unused backends' crates so cargo
+can resolve, and installs doc files, which one crate includes at compile time. Next: virtio-snd in the guest kernel
+and PipeWire in templates, then one backend per qube as a service with a user of its own, opt-in per qube, and the
+microphone separately, off by default.
+
 ## Random MACs in sys-net
 Checked: the passed-through card comes up with a random address (3e:27:70:26:6b:17), not its own (52:54:00:12:34:56).
 sys-net logs both at boot.
