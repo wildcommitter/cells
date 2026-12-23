@@ -1,0 +1,15 @@
+#!/usr/bin/bash
+# Runs as root before sys-net or sys-usb starts (ExecStartPre=+ in its drop-in). Gives its disk, and the VFIO groups
+# of the devices it gets, the qube's SELinux category (CELLS_LEVEL, from its unit). Its VMM runs at that level and is
+# MCS-constrained, so sys-net cannot open sys-usb's controllers, nor sys-usb sys-net's cards, though both run as user
+# cells.
+set -euo pipefail
+: "${CELLS_LEVEL:?}"
+# Its disk is a qube image like any other (cells_image_t); sys-firewall and sys-bridge label theirs in their scripts.
+chcon "system_u:object_r:cells_image_t:$CELLS_LEVEL" -- "/var/lib/cells/run/sys/$1.img"
+case "$1" in sys-net) class=0x02 ;; sys-usb) class=0x0c03 ;; *) exit 1 ;; esac
+# The same devices the qube's own script hands over: bound to vfio-pci, of its class.
+for dev in /sys/bus/pci/drivers/vfio-pci/0000:*; do
+  [ -e "$dev/class" ] && [[ $(< "$dev/class") == "$class"* ]] || continue
+  chcon -l "$CELLS_LEVEL" -- "/dev/vfio/$(basename "$(readlink "$dev/iommu_group")")"
+done

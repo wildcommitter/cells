@@ -4,6 +4,20 @@ for _ in $(seq 380); do [ -e /tmp/out/done ] && break; sleep 1; done
 # Checks only root can make: the session user cannot read the system journal.
 if journalctl -q -u cellsd -o cat | grep -q "work's default_dispvm personal is not a disposable template"; then
   echo "ok   and cellsd logs why" >> /tmp/out/probe.log; else echo "FAIL and cellsd logs why: no such line" >> /tmp/out/probe.log; fi
+# Network qubes: sys-net's cards and sys-usb's controllers carry their qube's category, and sys-usb's VMM may not
+# open sys-net's card. A VFIO group opens only once, so the policy is asked instead of trying.
+# Asks the loaded policy, as compute_av does; unlike selinux_check_access this logs no denial.
+allowed() { local c b a; c=$(< /sys/fs/selinux/class/$3/index); b=$(( 1 << ($(< /sys/fs/selinux/class/$3/perms/$4) - 1) ))
+  exec 3<>/sys/fs/selinux/access; printf '%s %s %s %x' "$1" "$2" "$c" "$b" >&3; read -r a _ <&3; exec 3>&-
+  if (( 0x$a & b )); then echo yes; else echo no; fi; }
+check() { if [ "$2" = "$3" ]; then echo "ok   $1" >> /tmp/out/probe.log; else echo "FAIL $1: got '$2', want '$3'" >> /tmp/out/probe.log; fi; }
+group() { for d in /sys/bus/pci/drivers/vfio-pci/0000:*; do [[ $(< $d/class) == $1* ]] && basename "$(readlink $d/iommu_group)" && return; done; }
+net=$(stat -c %C /dev/vfio/"$(group 0x02)"); usb=$(stat -c %C /dev/vfio/"$(group 0x0c03)")
+check "each network qube's devices carry its category" "${net##*:} ${usb##*:}" "c4 c5"
+# Categories constrain read, write and ioctl, which an open for use checks too; not open alone.
+ch=system_u:system_r:cells_ch_t:s0:c5
+check "sys-usb's VMM may use its controller" "$(allowed $ch "$usb" chr_file read) $(allowed $ch "$usb" chr_file write)" "yes yes"
+check "but SELinux refuses it sys-net's card" "$(allowed $ch "$net" chr_file read) $(allowed $ch "$net" chr_file write)" "no no"
 mkdir -p /run/results; cp /tmp/out/* /run/results/ 2>/dev/null
 cd /run/results || exit 1
 { getenforce; cat /proc/cmdline; for m in kvm_intel kvm_amd; do cat /sys/module/$m/parameters/nested 2>/dev/null; done; uptime; systemctl --failed --no-legend; } > host.txt

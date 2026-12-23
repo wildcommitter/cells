@@ -287,7 +287,7 @@ appeared. `PERMISSIVE=` boots therefore also turn off dontaudit rules, so such d
 ## An SELinux category per qube
 As sVirt does for libvirt: qube ID runs as `cells_crosvm_t:s0:cID`, or `cells_qemu_t:s0:cID` for a standalone qube,
 and cellsd gives its disks and UEFI variables (`cells_image_t`) and window socket (`cells_window_t`) the same category
-at every start. sys-firewall has category 2, sys-bridge 3; qube ids start at 10. One category is enough, because
+at every start. sys-firewall has category 2, sys-bridge 3, sys-net 4, sys-usb 5; qube ids start at 10. One category is enough, because
 running qubes never share an id. `/usr/libexec/cells/qube` sets the type and level with runcon and the qube does not
 start if that fails. Shared files stay at `s0` (kernels, templates, ISOs): a VMM may read them, not change them.
 - Fedora checks categories only for types with the attribute `mcs_constrained_type`. Without it nothing is enforced.
@@ -295,7 +295,11 @@ start if that fails. Shared files stay at `s0` (kernels, templates, ISOs): a VMM
 - The host boot test runs a stand-in with crosvm's label, as root, against its own disk, another qube's and one at rest.
 - Installer ISOs are `cells_iso_t`, read only for QEMU. An ISO moved in with `mv` keeps its old label: copy it in, or
   run `restorecon` on it.
-- Not done: categories for sys-net and sys-usb (Cloud Hypervisor).
+- sys-net and sys-usb both run as user `cells`, so only SELinux keeps each from the other's devices. Before each
+  starts, `sys-label` (root) gives its disk and the VFIO groups of its own devices (network cards, USB controllers)
+  its category, and its Cloud Hypervisor runs at that level; `cells_ch_t` is MCS-constrained. A VFIO group opens only
+  once, so the host test asks the loaded policy (/sys/fs/selinux/access) instead of trying to open sys-net's card.
+  It asks for read and write: Fedora's categories constrain those (and ioctl) for devices, not open alone.
 
 ## Random MACs in sys-net
 Checked: the passed-through card comes up with a random address (3e:27:70:26:6b:17), not its own (52:54:00:12:34:56).

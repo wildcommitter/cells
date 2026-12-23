@@ -5,6 +5,8 @@
 (roletype object_r cells_ch_exec_t)
 (roletype system_r cells_ch_t)
 (typeattributeset domain (cells_ch_t))
+; sys-net and sys-usb each run at a category of their own (sys-label); this makes SELinux enforce it.
+(typeattributeset mcs_constrained_type (cells_ch_t))
 (typeattributeset file_type (cells_ch_exec_t))
 (typeattributeset exec_type (cells_ch_exec_t))
 (filecon "/usr/bin/cloud-hypervisor" file (system_u object_r cells_ch_exec_t ((s0) (s0))))
@@ -29,7 +31,8 @@
 (allow cells_ch_t self (unix_dgram_socket (create ioctl)))
 ; Its disk in /var/lib/cells/run/sys, and sys-usb's vsock socket next to it.
 (allow cells_ch_t cells_var_lib_t (dir (search getattr write add_name remove_name)))
-(allow cells_ch_t cells_var_lib_t (file (getattr open read write lock ioctl)))
+; Its disk only (cells_image_t with its category, set by sys-label): not disks at rest, which are cells_var_lib_t.
+(allow cells_ch_t cells_image_t (file (getattr open read write lock ioctl)))
 (allow cells_ch_t cells_var_lib_t (sock_file (create getattr unlink write)))
 ; The serial console goes to the journal through standard output.
 (allow cells_ch_t init_t (unix_stream_socket (getattr ioctl read write)))

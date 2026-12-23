@@ -61,10 +61,9 @@ read the clipboard of other qubes, or use another qube's services without permis
 1. crosvm's and Cloud Hypervisor's main processes now have a systemd system-call filter and no writable executable
    memory, and cells-wlproxy restricts itself with Landlock (DECISIONS.md). Cloud Hypervisor (sys-net, sys-usb), QEMU
    (standalone qubes) and cells-wlproxy have SELinux domains of their own, `cells_ch_t`, `cells_qemu_t` and
-   `cells_wlproxy_t`. cells-wlproxy still runs as the desktop user, with no seccomp filter. sys-net's and sys-usb's
-   Cloud Hypervisor share `cells_ch_t`: each could open the other's passed-through devices.
-2. Each crosvm and standalone qube has an SELinux category of its own, which covers its process, disks and window
-   socket. sys-net and sys-usb (Cloud Hypervisor) do not yet. And categories limit a VMM that was taken over; they do
+   `cells_wlproxy_t`. cells-wlproxy still runs as the desktop user, with no seccomp filter.
+2. Each qube has an SELinux category of its own, which covers its process, disks and window socket, and for sys-net
+   and sys-usb their passed-through devices. And categories limit a VMM that was taken over; they do
    not stop a bug in KVM itself, which lands in the host's kernel.
 3. Standalone qubes' QEMU may map writable executable memory: Mesa draws its window in software and needs it.
 4. The private signing key has no password, and lives on the build machine.
