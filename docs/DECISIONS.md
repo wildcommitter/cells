@@ -35,8 +35,8 @@ Every device process has seccomp, no-new-privs, no capabilities and its own user
 Both tested on the real image: two sandboxed guests, no denials, and other programs still cannot create user namespaces.
 
 - SELinux: secureblue's `harden_userns` denies user namespaces outside a list of domains. `host/selinux/cells_crosvm.cil`
-  adds one domain, `cells_crosvm_t`, for /usr/bin/crosvm only. Its rules come from recorded denials. Access to
-  `user_tmp_t` is too broad and goes away when qubes have their own runtime directory.
+  adds one domain, `cells_crosvm_t`, for /usr/bin/crosvm only. Its rules come from recorded denials. A VMM
+  reaches `user_tmp_t` only as shared memory passed to it over its window socket.
 - seccomp: hardened_malloc calls getrandom, which crosvm's device filters kill. `nix/crosvm-seccomp.patch`
   allows that one call; hardened_malloc stays on. It also allows `pipe` (pipe2 was allowed already) for the GPU device:
   without it the first paste in a qube killed the device and all windows of the qube.
@@ -93,7 +93,7 @@ confinement (planned with cellsd), and the bootc install path is untested (phase
 `sys-net` (owns the network cards) - `sys-firewall` - app qubes. The host only switches frames.
 
 - Host switch: `host/rootfs/usr/libexec/cells/net`, two bridges without addresses. nftables pins every port to its MAC and
-  IPv4 address; app ports are isolated; no IPv6. `test/net/run.sh` checks it in network namespaces in seconds. Its
+  IPv4 and IPv6 addresses; app ports are isolated. `test/net/run.sh` checks it in network namespaces in seconds. Its
   spoofing and isolation checks were seen to fail with the protections removed.
 - Network cards: a udev rule gives every PCI class 02 device to vfio-pci before its driver loads. NetworkManager is
   masked, so the host is offline by design. USB network adapters are not covered yet.
@@ -101,6 +101,31 @@ confinement (planned with cellsd), and the bootc install path is untested (phase
 - Per-qube rules: the host replaces them over vsock (sys-firewall port 5000), all or nothing. A drop also cuts open
   connections. `test/net/guests.sh` tests the three guests as a chain in plain QEMU.
 - Both network qubes start from a fresh copy of their template and run as the user `cells`.
+
+## IPv6 in the qube network
+- Addresses: private prefix fdce:1102:137::/48, subnet 0 between the network qubes, subnet 1 for app qubes.
+  sys-firewall announces it and qubes make their own address by SLAAC from their MAC, so the host knows it beforehand
+  and pins it like the IPv4 one. False neighbour announcements, router announcements and redirects from qubes are dropped.
+- Way out: sys-firewall and sys-net each masquerade, as with IPv4. sys-net takes the address the network offers (SLAAC or
+  DHCPv6). NAT66 is unusual, but keeps both protocols alike and works with any provider that gives a single /64.
+- Programs that can choose use IPv4, because the qube's own IPv6 address is a private one.
+- Firewall rules that name neither protocol ("tcp dport 25 drop") apply to both. Rules with `ip` or `icmp` apply to
+  IPv4 only, with `ip6` or `icmpv6` to IPv6 only: to block a server, block both of its addresses.
+- DNS is still asked over IPv4.
+- Tested in an emulated VM with Ubuntu 24.04's kernel and systemd-networkd, with namespaces for qubes. Not yet with our own
+  kernels and templates.
+
+## Lab network
+`bridge = true` adds a card on a third host bridge, `cells-lab`, for labs. Ports there are not isolated or pinned: any MAC,
+address and protocol, IPv6 included, so nested VMs and a lab's own servers work. The host still has no address on it.
+- `sys-bridge`, a small crosvm qube, only serves DHCP and IPv6 router advertisements (systemd-networkd). A qube, not dnsmasq on the host: the host
+  parses no guest packets. It starts with the first qube that needs it.
+- Fixed leases: qube ID is always 10.138.0.ID. Unknown MACs get an address from 10.138.1.0 up.
+- IPv6 by SLAAC from the private prefix fdce:1102:138::/64. Templates make the address from the MAC: qube ID gets
+  fdce:1102:138::ce:11ff:fe02:XX, where XX is ID in hexadecimal. sys-bridge is ::1.
+- No router or DNS server is offered, and templates ignore them if another machine in the lab offers one. So a qube
+  with `network` too keeps its way out through sys-firewall. Such a qube links both networks if its owner routes there.
+- One lab network for all: every qube with `bridge = true` is in the same one.
 
 ## sys-net's VMM: Cloud Hypervisor 55
 crosvm does not deliver MSI/MSI-X interrupts from a passed-through card, so the link never comes up; legacy interrupts
@@ -255,15 +280,22 @@ Standalone qubes run in cells-standalone@ instead: QEMU needs no namespaces or c
 no new privileges, only /dev/kvm and /dev/net/tun, and the Protect* options, but writable executable memory stays
 allowed, because Mesa's software rendering (llvmpipe and softpipe alike) crashes without it.
 cells-wlproxy restricts itself with Landlock once its sockets are open: no file access at all, no new privileges.
-Each qube's VMM runs at a category of its own, `s0:cID` (`qube::level`), as libvirt's sVirt gives each VM.
-cellsd labels the qube's disks, UEFI variables, run directory and window socket with it before the start, and the
-start script runs the VMM with `runcon` at that type and level. `cells_crosvm_t` and `cells_qemu_t` are
-MCS-constrained, so a VMM can use shared files at `s0` (kernels, templates, ISOs) but nothing of another qube's. This
-is a second wall behind the qube's own host user. The host test asks the loaded policy whether work's VMM may open
-personal's disk, through /sys/fs/selinux/access, because selinux_check_access logs its denials.
 cells-wlproxy has its own SELinux domain too (above). A domain change on exec closes every inherited file the new domain
 may not use, without a log entry: here that was the pipe that keeps niri's restricted socket open, and no window
 appeared. `PERMISSIVE=` boots therefore also turn off dontaudit rules, so such denials are logged.
+
+## An SELinux category per qube
+As sVirt does for libvirt: qube ID runs as `cells_crosvm_t:s0:cID`, or `cells_qemu_t:s0:cID` for a standalone qube,
+and cellsd gives its disks and UEFI variables (`cells_image_t`) and window socket (`cells_window_t`) the same category
+at every start. sys-firewall has category 2, sys-bridge 3; qube ids start at 10. One category is enough, because
+running qubes never share an id. `/usr/libexec/cells/qube` sets the type and level with runcon and the qube does not
+start if that fails. Shared files stay at `s0` (kernels, templates, ISOs): a VMM may read them, not change them.
+- Fedora checks categories only for types with the attribute `mcs_constrained_type`. Without it nothing is enforced.
+- Disks at rest are `cells_var_lib_t`, which no VMM may open, so a missing or reset label fails closed.
+- The host boot test runs a stand-in with crosvm's label, as root, against its own disk, another qube's and one at rest.
+- Installer ISOs are `cells_iso_t`, read only for QEMU. An ISO moved in with `mv` keeps its old label: copy it in, or
+  run `restorecon` on it.
+- Not done: categories for sys-net and sys-usb (Cloud Hypervisor).
 
 ## Random MACs in sys-net
 Checked: the passed-through card comes up with a random address (3e:27:70:26:6b:17), not its own (52:54:00:12:34:56).

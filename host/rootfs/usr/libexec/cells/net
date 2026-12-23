@@ -1,11 +1,14 @@
 #!/usr/bin/bash
-# Host side of the qube network. Two bridges, never given an address:
+# Host side of the qube network. Three bridges, never given an address:
 #   cells-up    sys-net <-> sys-firewall
 #   cells-down  sys-firewall <-> app qubes, which are isolated from each other
-# Each port may send only its own MAC and IPv4 address; everything else is dropped.
+#   cells-lab   sys-bridge and the qubes in the lab, which reach each other freely
+# On the first two, each port may send only its own MAC, IPv4 address and two IPv6 addresses made from the MAC
+# (link-local, and one in the bridge's private prefix); everything else is dropped.
 #
 #   net up                               create bridges and base rules
 #   net attach BRIDGE TAP MAC IP ROLE [USER]   ROLE: gateway (sys-net, sys-firewall) or leaf
+#   net attach-lab TAP [USER]            a port on cells-lab
 #   net detach TAP
 #   net down
 set -euo pipefail
@@ -25,13 +28,25 @@ delete table bridge cells
 table bridge cells {
   map leaf { typeof iifname . ether saddr . ip saddr : verdict; }
   set gateway { typeof iifname . ether saddr; }
+  map leaf6 { typeof iifname . ether saddr . ip6 saddr : verdict; }
+  set leaf_port { typeof iifname . ether saddr; }
+  set nd_ok { typeof iifname . icmpv6 taddr; }
   set arp_ok { typeof iifname . ether saddr . arp saddr ether . arp saddr ip; }
   chain prerouting {
     type filter hook prerouting priority -300; policy drop;
+    # The lab: any MAC, address and protocol, so nested VMs, own DHCP servers and IPv6 work. Ports named ct-b* exist
+    # only on cells-lab, and a bridge forwards only between its own ports.
+    iifname "ct-b*" accept
     ether type arp iifname . ether saddr . arp saddr ether . arp saddr ip @arp_ok accept
     ether type ip iifname . ether saddr . ip saddr vmap @leaf
+    # IPv6 neighbours, the counterpart of the ARP rule: a leaf may announce only its own addresses, and is no router.
+    ether type ip6 iifname . ether saddr @leaf_port icmpv6 type { nd-router-advert, nd-redirect } drop
+    ether type ip6 iifname . ether saddr @leaf_port icmpv6 type nd-neighbor-advert iifname . icmpv6 taddr != @nd_ok drop
+    # "Is this address free?" is asked before a machine has an address.
+    ether type ip6 iifname . ether saddr @leaf_port ip6 saddr :: icmpv6 type nd-neighbor-solicit accept
+    ether type ip6 iifname . ether saddr . ip6 saddr vmap @leaf6
     # Gateways forward other addresses, but only with their own MAC.
-    ether type ip iifname . ether saddr @gateway accept
+    ether type { ip, ip6 } iifname . ether saddr @gateway accept
   }
   # Bridged frames never reach the host's own stack, and the host sends none.
   chain input { type filter hook input priority -300; policy drop; }
@@ -39,17 +54,22 @@ table bridge cells {
 }
 NFT
   local b
-  for b in cells-up cells-down; do
+  for b in cells-up cells-down cells-lab; do
     [ -e "/sys/class/net/$b" ] || ip link add "$b" type bridge stp_state 0 mcast_snooping 0
     quiet_link "$b"
     ip link set "$b" up
   done
 }
 
+eui64() { # PREFIX MAC: the address that the owner of MAC makes for itself
+  local m; IFS=: read -ra m <<< "$2"
+  printf '%s:%02x%s:%sff:fe%s:%s%s' "$1" $((0x${m[0]} ^ 2)) "${m[@]:1}"
+}
+
 attach() {
   local bridge=$1 tap=$2 mac=$3 addr=$4 role=$5 user=${6:-}
   [[ $bridge == cells-up || $bridge == cells-down ]] || die "bad bridge"
-  [[ $tap =~ ^ct-[a-z0-9-]{1,12}$ ]] || die "bad tap name"
+  [[ $tap =~ ^ct-[a-z0-9-]{1,12}$ && $tap != ct-b* ]] || die "bad tap name"
   [[ $mac =~ ^02(:[0-9a-f]{2}){5}$ ]] || die "bad MAC"
   [[ $addr =~ ^10\.137\.[0-9]{1,3}\.[0-9]{1,3}$ ]] || die "bad address"
   [[ $role == gateway || $role == leaf ]] || die "bad role"
@@ -60,19 +80,36 @@ attach() {
     nft add element bridge cells gateway "{ $tap . $mac }"
   else
     nft add element bridge cells leaf "{ $tap . $mac . $addr : accept }"
+    nft add element bridge cells leaf_port "{ $tap . $mac }"
+    local prefix=fdce:1102:137:0; [ "$bridge" = cells-up ] || prefix=fdce:1102:137:1
+    local a
+    for a in "$(eui64 "$prefix" "$mac")" "$(eui64 fe80: "$mac")"; do
+      nft add element bridge cells leaf6 "{ $tap . $mac . $a : accept }"
+      nft add element bridge cells nd_ok "{ $tap . $a }"
+    done
   fi
   ip link set "$tap" master "$bridge"
   # Fixed forwarding entry: no learning, so a port cannot claim another's MAC.
-  bridge link set dev "$tap" learning off flood off mcast_flood off
+  bridge link set dev "$tap" learning off flood off
+  # Multicast stays on: IPv6 finds neighbours and routers with it. Leaves are isolated, so only the gateway hears them.
   [ "$role" = gateway ] || bridge link set dev "$tap" isolated on
   bridge fdb replace "$mac" dev "$tap" master static
+  ip link set "$tap" up
+}
+
+attach_lab() {
+  local tap=$1 user=${2:-}
+  [[ $tap =~ ^ct-b[a-z0-9-]{1,11}$ ]] || die "bad lab tap name"
+  if [ -n "$user" ]; then ip tuntap add "$tap" mode tap user "$user" vnet_hdr; fi
+  quiet_link "$tap"
+  ip link set "$tap" master cells-lab
   ip link set "$tap" up
 }
 
 detach() {
   [[ $1 =~ ^ct-[a-z0-9-]{1,12}$ ]] || die "bad tap name"
   local set
-  for set in arp_ok gateway leaf; do
+  for set in arp_ok gateway leaf leaf_port leaf6 nd_ok; do
     nft -j list table bridge cells | python3 -Ic '
 import json,sys
 want,tap=sys.argv[1:]
@@ -90,13 +127,14 @@ for o in json.load(sys.stdin)["nftables"]:
 down() {
   local l
   for l in /sys/class/net/ct-*; do [ -e "$l" ] && ip link del "${l##*/}"; done
-  for l in cells-up cells-down; do [ -e "/sys/class/net/$l" ] && ip link del "$l"; done
+  for l in cells-up cells-down cells-lab; do [ -e "/sys/class/net/$l" ] && ip link del "$l"; done
   nft 'add table bridge cells; delete table bridge cells'
 }
 
 case "${1:-}" in
   up|down) "$1" ;;
   attach) shift; [ $# -ge 5 ] || die "usage: attach BRIDGE TAP MAC IP ROLE [USER]"; attach "$@" ;;
+  attach-lab) shift; [ $# -ge 1 ] || die "usage: attach-lab TAP [USER]"; attach_lab "$@" ;;
   detach) shift; [ $# = 1 ] || die "usage: detach TAP"; detach "$1" ;;
-  *) die "usage: net up|attach|detach|down" ;;
+  *) die "usage: net up|attach|attach-lab|detach|down" ;;
 esac

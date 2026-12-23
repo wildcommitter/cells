@@ -1,0 +1,34 @@
+#!/bin/bash
+# Write the network file: a fixed lease for every possible qube (10.138.0.ID), and a pool for anything else in the lab,
+# such as VMs inside a qube. IPv6 is by SLAAC: a private (ULA) prefix is announced and every machine makes its own
+# address. A router lifetime of 0 says that this is no way out. No router and no DNS server is offered, so a lease never changes a qube's way out.
+set -euo pipefail
+mkdir -p "$1"
+{
+  cat <<'N'
+[Match]
+MACAddress=02:ce:11:02:00:01
+[Network]
+Address=10.138.0.1/16
+LinkLocalAddressing=ipv6
+IPv6AcceptRA=no
+IPv6SendRA=yes
+DHCPServer=yes
+[DHCPServer]
+PoolOffset=256
+PoolSize=1000
+EmitDNS=no
+EmitNTP=no
+EmitRouter=no
+EmitTimezone=no
+[IPv6SendRA]
+RouterLifetimeSec=0
+EmitDNS=no
+EmitDomains=no
+[IPv6Prefix]
+Prefix=fdce:1102:138::/64
+Assign=yes
+Token=static:::1
+N
+  for id in {10..250}; do printf '[DHCPServerStaticLease]\nMACAddress=02:ce:11:02:00:%02x\nAddress=10.138.0.%d\n' "$id" "$id"; done
+} > "$1/10-lab.network"

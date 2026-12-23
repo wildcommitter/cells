@@ -33,9 +33,10 @@ const USAGE: &str = "usage: cellctl COMMAND
   usb attach BUSID QUBE    lend a device to a qube (started if needed); it leaves sys-usb over USB/IP
   usb detach BUSID         give it back to sys-usb
   launch QUBE TEMPLATE APP  run a program from the template's menu in QUBE (or @dispvm:NAME); the launcher uses it
-  set NAME KEY VALUE       label, network, memory, vcpus, nested, autostart, template
+  set NAME KEY VALUE       label, network, bridge, memory, vcpus, nested, autostart, template
   set-label NAME LABEL     the same as set NAME label LABEL
   set-netvm NAME on|off    the same as set NAME network on|off
+  set-bridge NAME on|off   the same as set NAME bridge on|off: a second card on the lab network of sys-bridge
   firewall NAME RULE...    replace its firewall rules, for example: firewall work 'tcp dport 25 drop'
   remove NAME              forget a stopped qube; its home is kept
   start NAME               start a qube and wait until it is ready
@@ -52,6 +53,7 @@ fn main() {
     let result = match words[..] {
         ["set-label", name, label] => print_request(&["set", name, "label", label]),
         ["set-netvm", name, value] => print_request(&["set", name, "network", value]),
+        ["set-bridge", name, value] => print_request(&["set", name, "bridge", value]),
         ["create", name, "--standalone", "--iso", iso, label, ref rest @ ..] => {
             let iso = format!("iso={iso}");
             print_request(&[&["create", name, "", label, "standalone=on", &iso][..], rest].concat())

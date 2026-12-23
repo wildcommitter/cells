@@ -30,6 +30,10 @@ Before you install on the real machine, read `REAL_HARDWARE.md`: some things can
 ## Use
 - `cellctl list`, `cellctl start NAME`, `cellctl stop NAME`, `cellctl run NAME COMMAND`.
 - New qube: write `/etc/cells/qubes.d/NAME.toml` (id, template, label; network and nested are off unless set).
+- Firewall: `cellctl firewall NAME 'RULE'...`. A rule with `ip` covers IPv4 only: add one with `ip6` for a server's other address.
+- Lab: `cellctl set-bridge NAME on` adds a card on the lab network at the next start; `cellctl create NAME TEMPLATE red
+  bridge=on` makes a new qube with one. Qube ID gets 10.138.0.ID by DHCP, also standalone qubes. Other machines in the
+  lab, such as VMs inside a qube, get an address from 10.138.1.0 up. All also get IPv6 by SLAAC (fdce:1102:138::/64).
 - Policy: `/etc/cells/policy.d/*.policy`, first match wins, anything not listed is denied.
 - Copy between qubes: Ctrl+Shift+C in the source window, Ctrl+Shift+V in the target window.
 - In qubes: `cells-agent copy QUBE FILE`, `cells-agent open FILE` (in a disposable), `cells-agent open-url URL`,

@@ -9,6 +9,7 @@ ExecStart=/usr/libexec/cells/net up
 ExecStart=/usr/libexec/cells/net attach cells-up ct-net-up 02:ce:11:00:00:01 10.137.0.1 gateway cells
 ExecStart=/usr/libexec/cells/net attach cells-up ct-fw-up 02:ce:11:00:00:02 10.137.0.2 leaf cells
 ExecStart=/usr/libexec/cells/net attach cells-down ct-fw-down 02:ce:11:01:00:01 10.137.1.1 gateway cells
+ExecStart=/usr/libexec/cells/net attach-lab ct-bridge cells
 ExecStop=/usr/libexec/cells/net down
 [Install]
 WantedBy=multi-user.target

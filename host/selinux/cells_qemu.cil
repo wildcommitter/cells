@@ -20,11 +20,21 @@
 (allow cells_qemu_t cells_run_t (dir (getattr search write add_name remove_name create)))
 (allow cells_qemu_t cells_run_t (file (create getattr lock map open read rename write)))
 (allow cells_qemu_t cells_run_t (sock_file (create unlink write)))
-; /var/lib/cells/private and isos: disk, UEFI variables, installer ISO
+; Its disk and UEFI variables (cells_image_t with its category, set by cellsd), and installer ISOs, read only. ISOs
+; have a type of their own, so that QEMU may not read cells_var_lib_t: disks of qubes that are not running.
+(type cells_iso_t)
+(roletype object_r cells_iso_t)
+(typeattributeset file_type (cells_iso_t))
+(typeattributeset non_auth_file_type (cells_iso_t))
+(typeattributeset non_security_file_type (cells_iso_t))
+(filecon "/var/lib/cells/isos(/.*)?" any (system_u object_r cells_iso_t ((s0) (s0))))
 (allow cells_qemu_t cells_var_lib_t (dir (search)))
-(allow cells_qemu_t cells_var_lib_t (file (getattr lock open read write)))
+(allow cells_qemu_t cells_image_t (file (getattr lock open read write)))
+(allow cells_qemu_t cells_iso_t (dir (search)))
+(allow cells_qemu_t cells_iso_t (file (getattr lock open read)))
 ; the qube's filtered Wayland socket (cells-wlproxy), and shared memory for the display and keymap
 (allow cells_qemu_t cells_wlproxy_t (unix_stream_socket (connectto)))
+(allow cells_qemu_t cells_window_t (sock_file (getattr write)))
 (allow cells_qemu_t tmpfs_t (filesystem (getattr)))
 (allow cells_qemu_t tmpfs_t (file (map read write)))
 (allow cells_qemu_t user_tmp_t (file (map write)))

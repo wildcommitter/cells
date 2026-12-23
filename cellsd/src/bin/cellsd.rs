@@ -69,7 +69,7 @@ const FIREWALL_PORT: u32 = 5000;
 /// A definition value from the command line, checked by type.
 fn toml_value(key: &str, value: &str) -> Result<String> {
     match key {
-        "network" | "nested" | "autostart" | "disposable_template" | "standalone" => match value {
+        "network" | "bridge" | "nested" | "autostart" | "disposable_template" | "standalone" => match value {
             "on" | "true" | "yes" => Ok("true".into()),
             "off" | "false" | "no" => Ok("false".into()),
             _ => Err(format!("{key} is on or off")),
@@ -95,6 +95,20 @@ fn run(program: &str, args: &[&str]) -> Result<()> {
         return Ok(());
     }
     Err(format!("{program} {}: {}", args.first().unwrap_or(&""), String::from_utf8_lossy(&output.stderr).trim()))
+}
+
+/// Plugs the qube's network ports into the host switch.
+fn plug(qube: &Qube) -> Result<()> {
+    if qube.network {
+        let (tap, mac, ip) = (qube::tap(qube.id), qube::mac(qube.id), qube::address(qube.id).to_string());
+        run("/usr/libexec/cells/net", &["attach", "cells-down", &tap, &mac, &ip, "leaf", &user(qube.id)])?;
+    }
+    if qube.bridge {
+        // sys-bridge runs only once a qube needs it. Starting it again does nothing.
+        run("systemctl", &["start", "cells-sys@sys-bridge.service"])?;
+        run("/usr/libexec/cells/net", &["attach-lab", &qube::lab_tap(qube.id), &user(qube.id)])?;
+    }
+    Ok(())
 }
 
 fn text(path: &Path) -> String {
@@ -179,16 +193,15 @@ impl Daemon {
         let owner = format!("{0}:{0}", user(qube.id));
         run("chown", &[&owner, "--", &root, &text(&private)])?;
         run("chmod", &["0600", "--", &root, &text(&private)])?;
-        if qube.network {
-            let (tap, mac, ip) = (qube::tap(qube.id), qube::mac(qube.id), qube::address(qube.id).to_string());
-            run("/usr/libexec/cells/net", &["attach", "cells-down", &tap, &mac, &ip, "leaf", &user(qube.id)])?;
-        }
+        // And in an SELinux category of its own: a second wall, should the first one fail.
+        run("chcon", &[&launch::image_label(qube.id), "--", &root, &text(&private)])?;
+        plug(qube)?;
         self.ask_session(&["window", name])?;
         // The session made the socket; only this qube's user may connect to it.
         let socket = text(&self.paths.window(name));
         run("chgrp", &[&user(qube.id), "--", &socket])?;
         run("chmod", &["0660", "--", &socket])?;
-        run("chcon", &["-l", &qube::level(qube.id), "--", &root, &text(&private), &socket])?;
+        run("chcon", &[&launch::window_label(qube.id), "--", &socket])?;
         let args = launch::arguments(&self.paths, name, qube, disposable).join("\n");
         let file = args_file(qube.id);
         fs::write(&file, args + "\n").map_err(|e| e.to_string())?;
@@ -219,15 +232,15 @@ impl Daemon {
         fs::create_dir(dir).map_err(|e| e.to_string())?;
         run("chown", &[&owner, "--", &text(dir)])?;
         run("chmod", &["0700", "--", &text(dir)])?;
-        if qube.network {
-            let (tap, mac, ip) = (qube::tap(qube.id), qube::mac(qube.id), qube::address(qube.id).to_string());
-            run("/usr/libexec/cells/net", &["attach", "cells-down", &tap, &mac, &ip, "leaf", &user(qube.id)])?;
-        }
+        plug(qube)?;
         self.ask_session(&["window", name])?;
         let socket = text(&self.paths.window(name));
         run("chgrp", &[&user(qube.id), "--", &socket])?;
         run("chmod", &["0660", "--", &socket])?;
-        run("chcon", &["-l", &qube::level(qube.id), "--", &text(&disk), &text(&vars), &text(dir), &socket])?;
+        // The same walls as a crosvm qube's: its disks, window socket and control directory carry its category.
+        run("chcon", &[&launch::image_label(qube.id), "--", &text(&disk), &text(&vars)])?;
+        run("chcon", &[&launch::window_label(qube.id), "--", &socket])?;
+        run("chcon", &["-l", &qube::level(qube.id), "--", &text(dir)])?;
         // QEMU's GTK window connects to the qube's own filtered window socket.
         let env = Path::new(RUNTIME).join(format!("q{}.env", qube.id));
         fs::write(&env, format!("WAYLAND_DISPLAY={socket}\n")).map_err(|e| e.to_string())?;
@@ -239,14 +252,17 @@ impl Daemon {
 
     /// Undo `prepare`, however far it got.
     fn clean(&self, name: &str) {
-        let (network, id, disposable) = match self.state().running.get(name) {
-            Some(r) => (r.qube.network, r.qube.id, r.disposable),
+        let (id, disposable) = match self.state().running.get(name) {
+            Some(r) => (r.qube.id, r.disposable),
             None => return,
         };
         let _ = self.ask_session(&["close", name]);
-        if network && Path::new("/sys/class/net").join(qube::tap(id)).exists() {
-            if let Err(e) = run("/usr/libexec/cells/net", &["detach", &qube::tap(id)]) {
-                eprintln!("{name}: {e}");
+        // By what is there, not by the definition: it may have failed halfway.
+        for tap in [qube::tap(id), qube::lab_tap(id)] {
+            if Path::new("/sys/class/net").join(&tap).exists() {
+                if let Err(e) = run("/usr/libexec/cells/net", &["detach", &tap]) {
+                    eprintln!("{name}: {e}");
+                }
             }
         }
         let _ = (fs::remove_file(self.paths.root(name)), fs::remove_file(args_file(id)));
@@ -476,7 +492,7 @@ impl Daemon {
         self.save(to, &q).map(|()| format!("cloned {from} to {to} with id {}", q.id))
     }
 
-    /// label, network (the doc's netvm), memory, vcpus, nested, autostart, template, disposable_template.
+    /// label, network (the doc's netvm), bridge, memory, vcpus, nested, autostart, template, disposable_template.
     /// Labels and firewall rules apply at once; the rest at the next start.
     fn set(&self, name: &str, key: &str, value: &str) -> Result<String> {
         let mut text = qube::to_toml(self.definitions()?.get(name).ok_or(format!("no qube named {name}"))?);

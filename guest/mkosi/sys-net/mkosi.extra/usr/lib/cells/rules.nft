@@ -6,10 +6,15 @@ table inet cells {
     ct state established,related accept
     # Only sys-firewall talks to sys-net, and only for DNS.
     iifname "down0" ip saddr 10.137.0.2 meta l4proto { tcp, udp } th dport 53 accept
+    # IPv6 cannot work without these. Routers and DHCPv6 only on the physical cards.
+    icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert } ip6 hoplimit 255 accept
+    iifname != "down0" icmpv6 type nd-router-advert ip6 hoplimit 255 accept
+    iifname != "down0" ip6 saddr fe80::/10 udp sport 547 udp dport 546 accept
   }
   chain forward {
     type filter hook forward priority filter; policy drop;
     iifname "down0" oifname != "down0" ip saddr 10.137.0.2 accept
+    iifname "down0" oifname != "down0" ip6 saddr fdce:1102:137::ce:11ff:fe00:2 accept
     oifname "down0" ct state established,related accept
   }
   chain postrouting {

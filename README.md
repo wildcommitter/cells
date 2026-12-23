@@ -9,6 +9,8 @@ host only draws their windows. The host has no network of its own.
   Disposables start fresh and are deleted when they close.
 - **Network:** `sys-net` holds the network card (VFIO, in Cloud Hypervisor); `sys-firewall` sits between it and the
   app qubes. The host only bridges them, with no address of its own.
+- **Lab network:** `sys-bridge` gives qubes with `bridge = true` a second card with DHCP and IPv6 (SLAAC), where they reach each other
+  freely. For labs; it has no way out.
 - **Windows:** each qube's windows pass through `cells-wlproxy`, a filtering Wayland proxy. It allows a short list of
   protocols, puts the qube's name in every title, and keeps a separate clipboard per qube. Ctrl+Shift+C and V copy
   between qubes.
@@ -19,7 +21,8 @@ host only draws their windows. The host has no network of its own.
 - **Updates:** signed with your own key (cosign). The host refuses images that aren't.
 
 ## Status
-It all runs in QEMU, and the tests pass there with SELinux enforcing. **Nothing has run on real hardware yet.**
+It ran in QEMU, and the tests passed there with SELinux enforcing. **Per-qube SELinux categories, IPv6 and the
+lab network are newer than that run and have not passed the full host boot test yet.** **Nothing has run on real hardware yet.**
 [`docs/REAL_HARDWARE.md`](docs/REAL_HARDWARE.md) lists what to check first. Don't rely on it before then; the known
 gaps are in [`docs/THREAT_MODEL.md`](docs/THREAT_MODEL.md).
 
@@ -51,6 +54,7 @@ iso/test/update.sh out      # signed update, end to end in QEMU
 cellctl list
 cellctl create bank fedora-minimal green network=on
 cellctl run work firefox
+cellctl create lab1 fedora-minimal red bridge=on   # on the lab network, as 10.138.0.ID
 cellctl run @dispvm:default-dvm foot
 cellctl create qubes --standalone --iso Qubes-R4.3.0-x86_64.iso red nested=on
 ```

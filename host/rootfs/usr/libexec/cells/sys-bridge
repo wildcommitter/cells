@@ -1,0 +1,9 @@
+#!/usr/bin/bash
+set -euo pipefail
+# The lab network's DHCP server. It forwards nothing, so it runs the kernel of app qubes.
+# Category 3: qube ids start at 10. See docs/DECISIONS.md.
+chcon system_u:object_r:cells_image_t:s0:c3 /var/lib/cells/run/sys/sys-bridge.img
+exec /usr/bin/runcon -t cells_crosvm_t -l s0:c3 /usr/bin/crosvm run --pivot-root /run/cells-empty --nested mode=off --cpus 1 --mem 256 --no-usb \
+  --net tap-name=ct-bridge,mac=02:ce:11:02:00:01 \
+  --block path=/var/lib/cells/run/sys/sys-bridge.img --serial type=stdout,hardware=serial,num=1,console=true \
+  -p "console=ttyS0 root=/dev/vda1 rw panic=-1" /usr/lib/cells/kernels/app

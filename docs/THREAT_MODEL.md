@@ -28,8 +28,10 @@ read the clipboard of other qubes, or use another qube's services without permis
 
 ## About the same
 - Network: app qubes reach the network only through sys-firewall and sys-net; the host has no address on any interface
-  (tested: no address, no route). The host switch pins each port to its MAC and IPv4 address and isolates app ports
+  (tested: no address, no route). The host switch pins each port to its MAC, IPv4 and IPv6 addresses and isolates app ports
   (tested, and the tests were seen to fail with the protections removed).
+- The lab network is the exception, by choice: qubes with `bridge = true` reach each other freely there, and can pretend
+  to be one another. It touches neither the host nor the other network.
 - Calls between qubes: the host identifies the caller by its vsock CID, which the kernel sets; policy is first-match,
   default deny, and an error in it denies everything; `ask` uses an overlay that qubes cannot draw on (tested).
 - Clipboard: per qube; text crosses only with Ctrl+Shift+C and Ctrl+Shift+V, once (tested).
@@ -59,11 +61,11 @@ read the clipboard of other qubes, or use another qube's services without permis
 1. crosvm's and Cloud Hypervisor's main processes now have a systemd system-call filter and no writable executable
    memory, and cells-wlproxy restricts itself with Landlock (DECISIONS.md). Cloud Hypervisor (sys-net, sys-usb), QEMU
    (standalone qubes) and cells-wlproxy have SELinux domains of their own, `cells_ch_t`, `cells_qemu_t` and
-   `cells_wlproxy_t`. cells-wlproxy still runs as the desktop user, with no seccomp filter. All standalone qubes
-   share `cells_qemu_t`; the user each runs as keeps them apart. sys-net's and sys-usb's
+   `cells_wlproxy_t`. cells-wlproxy still runs as the desktop user, with no seccomp filter. sys-net's and sys-usb's
    Cloud Hypervisor share `cells_ch_t`: each could open the other's passed-through devices.
-2. App and standalone qubes each have an MCS category (as sVirt gives each VM), so one qube's VMM cannot open another's
-   files. sys-net's and sys-usb's Cloud Hypervisor do not have one yet.
+2. Each crosvm and standalone qube has an SELinux category of its own, which covers its process, disks and window
+   socket. sys-net and sys-usb (Cloud Hypervisor) do not yet. And categories limit a VMM that was taken over; they do
+   not stop a bug in KVM itself, which lands in the host's kernel.
 3. Standalone qubes' QEMU may map writable executable memory: Mesa draws its window in software and needs it.
 4. The private signing key has no password, and lives on the build machine.
 5. USB controllers for sys-usb are taken from the host after boot, not hidden in the initramfs: a device plugged in at

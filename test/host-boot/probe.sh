@@ -8,7 +8,7 @@ app() { niri msg --json windows | jq -r --arg q "$1" '.[] | select(.app_id | sta
 bar() { niri msg --json layers | jq -r '.[].namespace' | grep -c swaynag; }
 # On first boot cellsd starts once the templates are unpacked; the session joins it by itself.
 for _ in $(seq 180); do cellctl list > /dev/null 2>&1 && break; sleep 1; done; sleep 3
-is "first boot unpacked the templates" "$(ls /var/lib/cells/templates | tr '\n' ' ')" "debian-minimal.raw fedora-dvm.raw fedora-minimal.raw fedora-work.raw sys-firewall.raw sys-net.raw sys-usb.raw "
+is "first boot unpacked the templates" "$(ls /var/lib/cells/templates | tr '\n' ' ')" "debian-minimal.raw fedora-dvm.raw fedora-minimal.raw fedora-work.raw sys-bridge.raw sys-firewall.raw sys-net.raw sys-usb.raw "
 is "and defined the standard qubes, keeping the test's own work" "$(ls /etc/cells/qubes.d | grep -c default-dvm) $(grep -c fedora-work /etc/cells/qubes.d/work.toml)" "1 1"
 is "programs cannot make user namespaces" "$(unshare -U true 2>&1 && echo yes || echo no)" "*no"
 for _ in $(seq 100); do cellctl list > /dev/null 2>&1 && break; sleep 0.1; done
@@ -17,6 +17,9 @@ echo "     work answered after $((($(date +%s%N) - s) / 1000000)) ms"
 owner() { stat -c %U "$1"; }
 is "each qube's files and VMM belong to its own host user" "$(owner /var/lib/cells/private/work.img) $(owner /var/lib/cells/run/work.img) $(owner /run/cells/windows/work) $(ps -o user= -C crosvm | sort -u | tr '\n' ' ')" "cells-q10 cells-q10 tester cells cells-q10 "
 is "and nobody else can read them" "$(stat -c %a /var/lib/cells/private/work.img) $(stat -c '%a %G' /run/cells/windows/work)" "600 660 cells-q10"
+level() { ps -o label= -p "$(pgrep -o -u "$1" -x crosvm)"; }
+is "work's VMM runs in its own SELinux category" "$(level cells-q10)" "system_u:system_r:cells_crosvm_t:s0:c10"
+is "and so do its disks and window socket" "$(stat -c %C /var/lib/cells/private/work.img /var/lib/cells/run/work.img /run/cells/windows/work | cut -d: -f3- | tr '\n' ' ')" "cells_image_t:s0:c10 cells_image_t:s0:c10 cells_window_t:s0:c10 "
 is "list shows it" "$(state work) $(state vault)" "running stopped"
 run work 'setsid foot --title="[vault] fake" >/dev/null 2>&1 &'; for _ in $(seq 50); do [ -n "$(app work)" ] && break; sleep 0.1; done
 is "its window carries the host's label" "$(app work)" "[[]work] [[]vault] fake|cells.work.foot"
@@ -70,7 +73,6 @@ niri msg action close-window --id "$(niri msg --json windows | jq -r 'first(.[] 
 for _ in $(seq 60); do cellctl list | grep -q '^disp' || break; sleep 0.5; done
 is "closing the browser ends that disposable" "$(cellctl list | grep -c '^disp')" 0
 is "the window proxy runs in its own SELinux domain" "$(ps -o label= -C cells-wlproxy | cut -d: -f3 | sort -u)" "cells_wlproxy_t"
-is "each qube's VMM runs at a category of its own" "$(ps -o label= -u cells-q10 | cut -d: -f3- | sort -u)" "cells_crosvm_t:s0:c10"
 is "Cloud Hypervisor runs in its own SELinux domain" "$(ps -eo label=,comm= | awk '$2 ~ /^cloud-hyper/ {print $1}' | cut -d: -f3 | sort -u)" "cells_ch_t"
 # Shared folders: personal shares read and write, vault read only, deb not at all (no rule).
 run personal 'mkdir -p Shared; echo from-personal > Shared/note' > /dev/null; run vault 'mkdir -p Shared; echo from-vault > Shared/note' > /dev/null
@@ -158,8 +160,17 @@ is "remove keeps nothing but the home" "$(cellctl remove bank 2>&1 | grep -c rem
 for q in work personal vault lab deb; do timeout 60 cellctl stop $q & done; wait; sleep 1
 is "stopping all leaves nothing running" "$(cellctl list | grep -c running)" 0
 for _ in $(seq 40); do cellctl list | grep -q '^disp' || break; sleep 0.5; done
-is "no ports or channels are left" "$(ls /sys/class/net | grep -c ct-q) $(ls /run/cells/windows | wc -l) $(pgrep -c cells-wlproxy)" "0 0 0"
+is "no ports or channels are left" "$(ls /sys/class/net | grep -cE 'ct-(q|b[0-9])') $(ls /run/cells/windows | wc -l) $(pgrep -c cells-wlproxy)" "0 0 0"
 is "clone copies a stopped qube with its home" "$(cellctl clone work work2 2>&1) $(run work2 'uname -n; cat keep')" "cloned work to work2 with id 17 work2*keep"
 timeout 60 cellctl stop work2 > /dev/null 2>&1
+# The lab network. A refused connection proves that the other qube answered.
+lab_ip() { run "$1" 'for i in $(seq 40); do a=$(ip -4 -o addr show '"$2"' | grep -o "10\.138\.[0-9.]*" | head -1); [ -n "$a" ] && break; sleep 0.5; done; echo $a'; }
+is "create two lab qubes" "$(cellctl create lab1 fedora-minimal red bridge=on 2>&1) $(cellctl create lab2 debian-minimal red bridge=on network=on 2>&1)" "created lab1 with id 18 created lab2 with id 19"
+is "each gets its own address by DHCP" "$(lab_ip lab1 eth0) $(lab_ip lab2 eth1)" "10.138.0.18 10.138.0.19"
+is "they reach each other" "$(run lab1 'timeout 3 bash -c "exec 3<>/dev/tcp/10.138.0.19/9" 2>&1')" "*Connection refused*"
+is "and over IPv6, by SLAAC" "$(run lab1 'for i in $(seq 20); do ip -6 -o addr show eth0 | grep -q fdce && break; sleep 0.5; done; timeout 3 bash -c "exec 3<>/dev/tcp/fdce:1102:138::ce:11ff:fe02:13/9" 2>&1')" "*Connection refused*"
+is "lab1 has no way out, lab2 keeps its own" "$(run lab1 'ip route show default | wc -l') $(run lab2 'ip route show default')" "0 default via 10.137.1.1 dev eth0*"
+for q in lab1 lab2; do timeout 60 cellctl stop $q > /dev/null 2>&1; done
+is "stopping them frees their lab ports" "$(ls /sys/class/net | grep -cE 'ct-b[0-9]')" 0
 niri msg action screenshot-screen --path /tmp/out/screen.png > /dev/null 2>&1
 touch /tmp/out/done
