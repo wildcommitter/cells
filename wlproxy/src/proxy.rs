@@ -9,6 +9,7 @@
 //! - Copy and paste works between the programs of the qube, see `clipboard`. The
 //!   compositor's own clipboard, and drag-and-drop, never cross the proxy.
 mod clipboard;
+mod seccomp;
 
 use std::{
     collections::{HashMap, VecDeque},
@@ -610,6 +611,7 @@ fn relay(guest: UnixStream, host: UnixStream, mut session: Session, inbox: &clip
 
 /// After setup this process only accepts on its sockets and connects to the compositor's: no file access at all,
 /// and no way to gain privileges. Connecting to a socket path is not a file access to Landlock, so that still works.
+/// Then a system-call allowlist (seccomp.rs).
 fn confine() {
     use landlock::{Access, AccessFs, Ruleset, RulesetAttr, RulesetStatus, ABI};
     let _ = rustix::thread::set_no_new_privs(true);
@@ -621,6 +623,11 @@ fn confine() {
         Ok(s) if s.ruleset == RulesetStatus::FullyEnforced => {}
         Ok(_) => eprintln!("cells-wlproxy: Landlock is only partly available; running with what there is"),
         Err(e) => eprintln!("cells-wlproxy: Landlock unavailable ({e}); running without it"),
+    }
+    // Unlike Landlock, seccomp is always there on the host: if it cannot be installed, something is wrong. Fail closed.
+    if let Err(e) = seccomp::install() {
+        eprintln!("cells-wlproxy: {e}");
+        exit(1);
     }
 }
 

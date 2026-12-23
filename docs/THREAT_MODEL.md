@@ -61,7 +61,7 @@ read the clipboard of other qubes, or use another qube's services without permis
 1. crosvm's and Cloud Hypervisor's main processes now have a systemd system-call filter and no writable executable
    memory, and cells-wlproxy restricts itself with Landlock (DECISIONS.md). Cloud Hypervisor (sys-net, sys-usb), QEMU
    (standalone qubes) and cells-wlproxy have SELinux domains of their own, `cells_ch_t`, `cells_qemu_t` and
-   `cells_wlproxy_t`. cells-wlproxy still runs as the desktop user, with no seccomp filter.
+   `cells_wlproxy_t`. cells-wlproxy also has a seccomp allowlist, but still runs as the desktop user.
 2. Each qube has an SELinux category of its own, which covers its process, disks and window socket, and for sys-net
    and sys-usb their passed-through devices. And categories limit a VMM that was taken over; they do
    not stop a bug in KVM itself, which lands in the host's kernel.

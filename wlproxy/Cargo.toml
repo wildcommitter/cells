@@ -13,6 +13,7 @@ path = "src/proxy.rs"
 
 [dependencies]
 landlock = "0.4"
+libc = "0.2"
 rustix = { version = "1", features = ["event", "net", "pipe", "thread"] }
 wayland-client = "0.31"
 wayland-backend = "0.3"

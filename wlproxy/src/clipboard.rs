@@ -209,7 +209,17 @@ fn read_with_patience(from: OwnedFd) -> io::Result<Vec<u8>> {
 }
 
 fn write_with_patience(to: OwnedFd, mut text: &[u8]) {
-    let _ = rustix::io::ioctl_fionbio(&to, true);
+    // fcntl, not ioctl(FIONBIO): the seccomp filter allows no ioctl at all.
+    {
+        use std::os::fd::AsRawFd;
+        let fd = to.as_raw_fd();
+        unsafe {
+            let flags = libc::fcntl(fd, libc::F_GETFL);
+            if flags >= 0 {
+                libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK);
+            }
+        }
+    }
     let (mut to, deadline) = (File::from(to), Instant::now() + PATIENCE);
     while !text.is_empty() && ready(&to, PollFlags::OUT, deadline).is_ok() {
         match to.write(text) {

@@ -66,7 +66,10 @@ tables and disconnects a client on anything unknown or malformed. Tested in seco
 - It runs in its own SELinux domain, `cells_wlproxy_t` (`host/selinux/cells_wlproxy.cil`), entered when cells-wlctx
   execs it from the session. It may reach niri, make its two sockets, use shared memory for buffers, and write to the
   pipes that carry clipboard data and keep niri's restricted socket open. crosvm and QEMU may connect only to it, not
-  to the session's other sockets. Not done: its own user and seccomp filter. It runs as the session user.
+  to the session's other sockets. Once its sockets are open it also installs a seccomp allowlist for all its threads
+  (`wlproxy/src/seccomp.rs`): other calls fail with EPERM, and a call from another architecture ends it. The list
+  came from a host test with the filter only logging; the one call it found, ioctl(FIONBIO) in the clipboard, became
+  fcntl, so no ioctl is allowed. Not done: its own user. It runs as the session user.
 - Popups and subsurfaces carry no label of their own.
 
 ## Guest kernel: own config on the latest stable kernel
