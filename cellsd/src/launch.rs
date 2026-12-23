@@ -89,7 +89,11 @@ pub fn standalone_arguments(paths: &Paths, name: &str, qube: &Qube) -> Vec<Strin
     let mut args: Vec<String> = vec!["/usr/bin/qemu-kvm".into()];
     let mut add = |flag: &str, value: String| args.extend([flag.to_owned(), value]);
     add("-name", format!("{name},process=cells-{name}"));
-    add("-machine", "q35,accel=kvm,smm=on".into());
+    // A virtual IOMMU needs the split irqchip for interrupt remapping, and must come before every PCI device.
+    add("-machine", if qube.iommu { "q35,accel=kvm,smm=on,kernel-irqchip=split" } else { "q35,accel=kvm,smm=on" }.into());
+    if qube.iommu {
+        add("-device", "intel-iommu,intremap=on,caching-mode=on".into());
+    }
     add("-cpu", cpu.into());
     add("-smp", qube.vcpus.to_string());
     add("-m", qube.memory.to_string());
@@ -107,13 +111,15 @@ pub fn standalone_arguments(paths: &Paths, name: &str, qube: &Qube) -> Vec<Strin
     add("-device", "usb-tablet".into());
     add("-device", "virtio-rng-pci".into());
     add("-audio", "none".into());
+    // With an IOMMU, Intel cards: a hypervisor inside passes them on more surely than virtio devices.
+    let card = if qube.iommu { "e1000e" } else { "virtio-net-pci" };
     if qube.network {
         add("-netdev", format!("tap,id=net,ifname={},script=no,downscript=no", tap(qube.id)));
-        add("-device", format!("virtio-net-pci,netdev=net,mac={}", mac(qube.id)));
+        add("-device", format!("{card},netdev=net,mac={}", mac(qube.id)));
     }
     if qube.bridge {
         add("-netdev", format!("tap,id=lab,ifname={},script=no,downscript=no", lab_tap(qube.id)));
-        add("-device", format!("virtio-net-pci,netdev=lab,mac={}", lab_mac(qube.id)));
+        add("-device", format!("{card},netdev=lab,mac={}", lab_mac(qube.id)));
     }
     add("-qmp", format!("unix:{},server=on,wait=off", show(&paths.qmp(qube.id))));
     args.push("-nodefaults".into());
@@ -185,6 +191,19 @@ mod tests {
         assert!(args.starts_with("/usr/bin/qemu-kvm ") && args.contains("-cpu host,-vmx,-svm"));
         assert!(args.contains("/var/lib/cells/isos/a.iso,media=cdrom") && args.contains("-sandbox on"));
         assert!(!args.contains("-netdev"));
+    }
+
+    #[test]
+    fn a_virtual_iommu_comes_first_with_intel_cards() {
+        let q = parse("full", "id = 20\nlabel = \"red\"\nstandalone = true\nnetwork = true\niommu = true\n").unwrap();
+        let args = standalone_arguments(&Paths::default(), "full", &q);
+        let iommu = args.iter().position(|a| a.starts_with("intel-iommu,intremap=on")).expect("an IOMMU");
+        let first_pci = args.iter().position(|a| a.contains("if=virtio") || a.starts_with("virtio-") || a.starts_with("e1000e")).unwrap();
+        assert!(iommu < first_pci, "the IOMMU comes before every PCI device");
+        let all = args.join(" ");
+        assert!(all.contains("kernel-irqchip=split") && all.contains("e1000e,netdev=net,mac=02:ce:11:01:00:14") && !all.contains("virtio-net-pci"));
+        let plain = standalone_arguments(&Paths::default(), "full", &parse("full", "id = 20\nlabel = \"red\"\nstandalone = true\nnetwork = true\n").unwrap()).join(" ");
+        assert!(!plain.contains("intel-iommu") && !plain.contains("kernel-irqchip") && plain.contains("virtio-net-pci"));
     }
 
     #[test]

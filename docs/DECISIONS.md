@@ -274,7 +274,11 @@ design allows. QEMU runs as the qube's own host user with `-sandbox on` (no spaw
 hidden unless `nested = true`. Its screen is QEMU's SDL window without GL, connected to the qube's filtered window
 socket, so it carries the qube's label and border. GTK was tried first: its image loaders start helper processes,
 which the sandbox forbids, and it crashed. `cellctl stop` presses the ACPI power button through QEMU's control socket,
-then insists after 20 s. No agent, so nothing can be run in it from the host. QEMU is C and parses guest data: it is
+then insists after 20 s. No agent, so nothing can be run in it from the host. `iommu = true` (standalone only) adds an
+emulated Intel IOMMU with interrupt remapping (`kernel-irqchip=split`) before every PCI device, and makes the qube's
+cards Intel e1000e instead of virtio: a hypervisor inside, such as Qubes OS, can then pass its card to its own
+sys-net. Both are emulated; no host device is passed through. The host test checks that QEMU gets them, not what the
+guest does with them, since nothing runs in it to ask. QEMU is C and parses guest data: it is
 used only for standalone qubes, and runs in its own SELinux domain, `cells_qemu_t` (`host/selinux/cells_qemu.cil`).
 It enters it only when cells' service starts `qemu_exec_t`, so no other use of QEMU changes. The domain may use
 /dev/kvm, its own files under /run/cells and /var/lib/cells, the desktop's Wayland socket, and shared memory for the

@@ -24,7 +24,7 @@ const USAGE: &str = "usage: cellctl COMMAND
                            a new qube, for example: create bank fedora-work green network=on
   create NAME --standalone --iso FILE LABEL [KEY=VALUE]...
                            a full VM that boots FILE from /var/lib/cells/isos into its own disk,
-                           for example: create qubes --standalone --iso Qubes-R4.3.0-x86_64.iso red nested=on
+                           for example: create qubes --standalone --iso Qubes-R4.3.0-x86_64.iso red nested=on iommu=on
   set NAME iso ''           detach the ISO once the system is installed
   set NAME default_dispvm T  disposables opened from NAME start from T ('' for the default)
   set NAME private_gb N     grow a qube's private volume (/home) at its next start; it never shrinks
@@ -33,7 +33,8 @@ const USAGE: &str = "usage: cellctl COMMAND
   usb attach BUSID QUBE    lend a device to a qube (started if needed); it leaves sys-usb over USB/IP
   usb detach BUSID         give it back to sys-usb
   launch QUBE TEMPLATE APP  run a program from the template's menu in QUBE (or @dispvm:NAME); the launcher uses it
-  set NAME KEY VALUE       label, network, bridge, memory, vcpus, nested, autostart, template
+  set NAME KEY VALUE       label, network, bridge, memory, vcpus, nested, autostart, template; for standalone
+                           qubes also iommu: a virtual IOMMU and Intel cards, for a hypervisor inside
   set-label NAME LABEL     the same as set NAME label LABEL
   set-netvm NAME on|off    the same as set NAME network on|off
   set-bridge NAME on|off   the same as set NAME bridge on|off: a second card on the lab network of sys-bridge

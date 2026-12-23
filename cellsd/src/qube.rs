@@ -73,6 +73,10 @@ pub struct Qube {
     /// A full VM with its own disk, like Qubes' standalone HVMs, run by QEMU. No template, no agent.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub standalone: bool,
+    /// Standalone qubes only: a virtual IOMMU, and Intel e1000e cards instead of virtio, so a hypervisor inside (Qubes
+    /// OS) can pass its network card to a VM of its own. QEMU emulates both; no host device is involved.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub iommu: bool,
     /// An installer ISO in /var/lib/cells/isos, attached while set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub iso: Option<String>,
@@ -227,8 +231,8 @@ pub fn parse(name: &str, text: &str) -> Result<Qube> {
                 return Err(format!("{name}: iso must be a file name in /var/lib/cells/isos ending in .iso"));
             }
         }
-    } else if !valid_name(&qube.template) || qube.iso.is_some() {
-        return Err(format!("{name}: bad template name, or an iso on a qube that is not standalone"));
+    } else if !valid_name(&qube.template) || qube.iso.is_some() || qube.iommu {
+        return Err(format!("{name}: bad template name, or an iso or iommu on a qube that is not standalone"));
     }
     if let Some(bad) = qube.firewall.iter().find(|r| !valid_rule(r)) {
         return Err(format!("{name}: firewall rule {bad:?} is not allowed (words, addresses and ports, ending in accept, drop or reject)"));
@@ -347,6 +351,8 @@ mod tests {
         }
         assert!(parse("qubes", &format!("{base}template = \"fedora-minimal\"\n")).is_err());
         assert!(parse("work", &format!("{WORK}iso = \"x.iso\"\n")).is_err(), "only standalone qubes boot ISOs");
+        assert!(parse("work", &format!("{WORK}iommu = true\n")).is_err(), "only standalone qubes have a virtual IOMMU");
+        assert!(parse("qubes", &format!("{base}iommu = true\n")).unwrap().iommu);
     }
 
     #[test]

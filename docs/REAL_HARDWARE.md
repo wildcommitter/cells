@@ -10,6 +10,7 @@ QEMU cannot test these. Check them on the machine before trusting it.
 - [ ] Audio: not done yet in cells at all.
 - [ ] Suspend and resume with sys-net holding the cards.
 - [ ] A Qubes OS 4.3 installer boots in a standalone qube with nested on, up to a working dom0 desktop (standalone qubes exist; tested only with a small Alpine ISO).
+- [ ] With `iommu=on network=on`, that Qubes OS sees the IOMMU and its sys-net gets the e1000e card and an address.
 - [ ] `ujust audit-secureblue` passes, or each failure is explained in THREAT_MODEL.md.
 - [ ] Boot times per qube, and memory use with five qubes running.
 

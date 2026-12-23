@@ -69,7 +69,7 @@ const FIREWALL_PORT: u32 = 5000;
 /// A definition value from the command line, checked by type.
 fn toml_value(key: &str, value: &str) -> Result<String> {
     match key {
-        "network" | "bridge" | "nested" | "autostart" | "disposable_template" | "standalone" => match value {
+        "network" | "bridge" | "nested" | "autostart" | "disposable_template" | "standalone" | "iommu" => match value {
             "on" | "true" | "yes" => Ok("true".into()),
             "off" | "false" | "no" => Ok("false".into()),
             _ => Err(format!("{key} is on or off")),

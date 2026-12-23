@@ -148,6 +148,11 @@ niri msg action screenshot-screen --path /tmp/out/standalone.png > /dev/null 2>&
 is "it stops" "$(timeout 70 cellctl stop full 2>&1) $(state full)" " stopped"
 is "the ISO can be detached once installed" "$(cellctl set full iso '' 2>&1)$(grep -c '^iso' /etc/cells/qubes.d/full.toml)" "0"
 is "its disk is its own" "$(stat -c '%U %a' /var/lib/cells/private/full.img)" "cells-q* 600"
+# For a hypervisor inside (Qubes OS): a virtual IOMMU and an Intel card. Booted from its empty disk; only QEMU's
+# devices are checked, since nothing runs in it to ask.
+qemu_up() { for _ in $(seq 50); do pgrep -x cells-full > /dev/null && return; sleep 0.2; done; }
+is "a virtual IOMMU and an Intel card on request" "$(cellctl set full iommu on 2>&1)$(cellctl set full network on 2>&1)$(timeout 60 cellctl start full 2>&1)$(qemu_up; ps -o args= -C cells-full | grep -oE 'intel-iommu,intremap=on,caching-mode=on|e1000e,netdev=net' | sort -u | tr '\n' ' ')" "e1000e,netdev=net intel-iommu,intremap=on,caching-mode=on "
+is "and it stops again" "$(timeout 70 cellctl stop full 2>&1) $(state full)" " stopped"
 # Managing qubes
 is "create a qube" "$(cellctl create bank fedora-minimal green network=on 2>&1) $(cellctl list | awk '$1 == "bank" {print $3}')" "created bank with id 17 green"
 is "set its label" "$(cellctl set-label bank purple 2>&1)$(grep -c '75507b' /run/cells/niri.kdl)" "1"

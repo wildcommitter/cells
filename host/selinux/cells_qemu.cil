@@ -15,6 +15,13 @@
 ; What it may touch, collected from a logging-mode boot of the test image.
 (allow cells_qemu_t self (process (execmem)))                 ; Mesa and glib map writable code
 (allow cells_qemu_t kvm_device_t (chr_file (getattr ioctl open read write)))
+; Its network cards: the tap the host made for it (net attach), opened through /dev/net/tun.
+(allow cells_qemu_t tun_tap_device_t (chr_file (getattr ioctl open read write)))
+(allow cells_qemu_t self (tun_socket (create relabelto)))
+(allow cells_qemu_t unconfined_service_t (tun_socket (relabelfrom)))
+(allow cells_qemu_t self (unix_dgram_socket (create ioctl)))
+; Its stdout and stderr: a stream to the journal.
+(allow cells_qemu_t init_t (unix_stream_socket (getattr read write)))
 (allow cells_qemu_t dri_device_t (chr_file (getattr)))
 ; /run/cells/qN: runtime dir, shader cache, QMP and window sockets
 (allow cells_qemu_t cells_run_t (dir (getattr search write add_name remove_name create)))
@@ -41,4 +48,3 @@
 (allow cells_qemu_t sysctl_vm_t (file (getattr open read)))
 (allow cells_qemu_t init_t (dir (search)))
 (allow cells_qemu_t init_t (file (getattr open read)))
-(allow cells_qemu_t init_t (unix_stream_socket (getattr)))
