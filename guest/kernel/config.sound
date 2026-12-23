@@ -1,0 +1,5 @@
+# Sound for app qubes: a virtio-snd card, served on the host by vhost-device-sound (docs/DECISIONS.md, audio).
+# Not in network or USB qubes' kernels: they have no sound device.
+CONFIG_SOUND=y
+CONFIG_SND=y
+CONFIG_SND_VIRTIO=y

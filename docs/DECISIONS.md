@@ -330,8 +330,9 @@ for PipeWire. It can also take a sound device served by a vhost-user process: ru
 Rust, with a PipeWire backend. Fedora packages its source crates (0.3.0), not a binary, so the image builds it from
 them offline, with only the PipeWire backend: it links libpipewire and nothing for ALSA or GStreamer. The build stage
 drops the crate's test-only dependencies (as Fedora's packaging does), installs the unused backends' crates so cargo
-can resolve, and installs doc files, which one crate includes at compile time. Next: virtio-snd in the guest kernel
-and PipeWire in templates, then one backend per qube as a service with a user of its own, opt-in per qube, and the
+can resolve, and installs doc files, which one crate includes at compile time. App and nested guest kernels have
+virtio-snd (`guest/kernel/config.sound`); network and USB qubes' kernels do not. Templates have PipeWire, WirePlumber
+and its PulseAudio server; the qube's login session starts them on demand. Next: one backend per qube as a service with a user of its own, opt-in per qube, and the
 microphone separately, off by default.
 
 ## Random MACs in sys-net

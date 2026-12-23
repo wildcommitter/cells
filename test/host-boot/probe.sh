@@ -24,6 +24,7 @@ is "list shows it" "$(state work) $(state vault)" "running stopped"
 run work 'setsid foot --title="[vault] fake" >/dev/null 2>&1 &'; for _ in $(seq 50); do [ -n "$(app work)" ] && break; sleep 0.1; done
 is "its window carries the host's label" "$(app work)" "[[]work] [[]vault] fake|cells.work.foot"
 is "work is online" "$(run work 'for i in 1 2 3 4 5 6 7 8; do getent ahostsv4 example.com >/dev/null && echo yes && break; sleep 1; done')" yes
+is "work's kernel has sound, and PipeWire runs in it" "$(run work 'test -e /proc/asound/version && echo alsa; pw-cli info 0 > /dev/null 2>&1 && echo pipewire' | tr '\n' ' ')" "alsa pipewire "
 s=$(date +%s%N); is "a stopped qube starts on demand, without a network" "$(run vault 'ls /sys/class/net')" lo
 echo "     vault started and answered in $((($(date +%s%N) - s) / 1000000)) ms"
 is "VMX is hidden, and visible only where asked for" "$(run vault 'grep -cw vmx /proc/cpuinfo') $(run lab 'grep -qw vmx /proc/cpuinfo && [ -c /dev/kvm ] && echo yes')" "0 yes"

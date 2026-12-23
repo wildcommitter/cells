@@ -52,12 +52,12 @@
         inherit wlproxy crosvm cells cells-tray;
         guest-kernel = import ./guest/kernel {
           inherit pkgs;
-          fragments = [ ./guest/kernel/config.usbclient ];
+          fragments = [ ./guest/kernel/config.usbclient ./guest/kernel/config.sound ];
         };
         guest-kernel-nested = import ./guest/kernel {
           inherit pkgs;
           name = "nested";
-          fragments = [ ./guest/kernel/config.nested ./guest/kernel/config.usbclient ];
+          fragments = [ ./guest/kernel/config.nested ./guest/kernel/config.usbclient ./guest/kernel/config.sound ];
         };
         guest-kernel-usb = import ./guest/kernel {
           inherit pkgs;
