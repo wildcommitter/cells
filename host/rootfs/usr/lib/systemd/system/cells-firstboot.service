@@ -1,7 +1,8 @@
 [Unit]
 Description=cells: storage, templates and standard qubes
 After=local-fs.target systemd-tmpfiles-setup.service
-Before=cellsd.service cells-sys@sys-net.service cells-sys@sys-firewall.service
+# Before anyone logs in: a session keeps the groups it started with.
+Before=cellsd.service cells-sys@sys-net.service cells-sys@sys-firewall.service systemd-user-sessions.service
 [Service]
 Type=oneshot
 RemainAfterExit=yes

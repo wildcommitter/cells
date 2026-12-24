@@ -22,6 +22,9 @@ the host never gets one. Anaconda still shows a network screen first: set the ho
 Continue. Keep the automatic layout, which is Btrfs, and turn on "Encrypt my data". Leave root disabled and create your
 user as an administrator. Anaconda calls itself pre-release here; that is expected.
 
+The first boot gives the administrators made here control of qubes (the group `cells-desktop`). For a user made later:
+`run0 -i usermod -aG cells-desktop NAME`, then log in again.
+
 On first boot cells unpacks its templates and defines `work` and `default-dvm`; `sys-net` takes every network card.
 
 After the first login, as secureblue recommends: `ujust setup-usbguard` with your keyboard and mouse plugged in, and

@@ -255,7 +255,14 @@ throwaway Fedora Cloud VM (image checked against Fedora's signed CHECKSUM); noth
 - Known, harmless: `systemd-remount-fs` fails on the installed system (bootc's composefs root cannot be remounted), and
   `efi.automount` on the qcow2. `bootc status` does not name the image in the report yet. QEMU crashes on exit in
   its EGL code; it does not affect the guests.
-- Not tested: the interactive installer, real UEFI firmware, Secure Boot.
+- The interactive installer was driven by hand in QEMU on 2026-12-24, with no network card and an encrypted disk: it
+  installs, a USB keyboard answers the unlock prompt, niri starts, and `work` opens a window. It found two faults that
+  the unattended test could not see:
+  - Anaconda counts every bootc source as needing a network, even one on the ISO, so without a network its summary
+    never let the installation begin. `iso/installer/anaconda.conf` hides that item.
+  - The installer's user was not in `cells-desktop`, so cellsd refused it. `firstboot` now adds the administrators
+    (`wheel`) once, before anyone can log in. They could already do it as root. The install test checks it.
+- Not tested: real UEFI firmware, Secure Boot.
 
 ## Managing qubes and their firewall rules
 `cellctl create`, `clone`, `set` (label, network, memory, vcpus, nested, autostart, template), `set-label`, `set-netvm`,

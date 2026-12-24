@@ -17,7 +17,7 @@ vm() { # NAME TIMEOUT DISK [QEMU ARGS]...
     -device virtio-vga-gl -display egl-headless -device virtio-rng-pci \
     -serial file:"$work/$name-console.log" -serial file:"$work/$name.log" "$@" || echo "$name: qemu exit $?"
 }
-report() { grep -a '^CHECK' "$work/$1.log" | tr -d '\r' | grep -v '^CHECK nic' ; }
+report() { grep -a '^CHECK' "$work/$1.log" | tr -d '\r' | grep -vE '^CHECK (nic|user)' ; }
 rm -f "$work/disk.qcow2" "$work/installed.vars"; qemu-img create -q -f qcow2 "$work/disk.qcow2" 64G
 echo "installing $(basename "$iso")"; vm install 2400 "$work/disk.qcow2" -cdrom "$iso" -boot d
 echo "first boot of the installed system"; vm installed 900 "$work/disk.qcow2"
@@ -26,4 +26,5 @@ echo "first boot of the qcow2"; vm image 900 "$work/image.qcow2"
 report installed > "$work/installed.report"; report image > "$work/image.report"
 cat "$work/installed.report"; for r in installed image; do echo "$r: $(grep -a '^FAILED' "$work/$r.log" | tr -d '\r')"; done
 grep -q '^CHECK end' "$work/installed.report" || { echo "FAIL the installed system did not finish its report"; tail -20 "$work/install-console.log" "$work/installed-console.log" | cut -c1-200; exit 1; }
+if grep -aq '^CHECK user 1' "$work/installed.log"; then echo "ok   the installer's user can control qubes"; else echo "FAIL the installer's user cannot control qubes"; exit 1; fi
 if diff "$work/installed.report" "$work/image.report"; then echo "ok   the installed system matches the qcow2"; else echo "FAIL they differ"; exit 1; fi

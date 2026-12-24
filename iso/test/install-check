@@ -13,6 +13,8 @@ echo "CHECK qubes $(ls /etc/cells/qubes.d | tr '\n' ' ')"
 echo "CHECK services $(systemctl is-active cells-firstboot cellsd cells-sys@sys-net cells-sys@sys-firewall | tr '\n' ' ')"
 echo "CHECK nested $(cat /sys/module/kvm_intel/parameters/nested 2>/dev/null || cat /sys/module/kvm_amd/parameters/nested)"
 echo "CHECK host-addresses [$(ip -br addr | awk '$1 != "lo" && $3 != ""' | tr '\n' ';')]"
+# As the user the installer made (test.ks); the qcow2 has none, so install.sh compares this line by itself.
+echo "CHECK user $(id tester > /dev/null 2>&1 && runuser -u tester -- cellctl list 2>&1 | grep -c '^work ')"
 echo "CHECK nic $(for d in /sys/bus/pci/devices/*; do [[ $(< $d/class) == 0x02* ]] && basename "$(readlink $d/driver)"; done | tr '\n' ' ')"
 # Update test (iso/test/update.sh): a disk labelled CELLSUPD carries an unsigned and a signed archive of a newer image.
 # Both are loaded and switched to as docs/INSTALL.md says; only the signed one may be accepted. Then reboot into it.
