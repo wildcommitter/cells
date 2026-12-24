@@ -7,6 +7,7 @@ ARG KICKSTART=interactive.ks
 RUN dnf install -qy anaconda anaconda-install-img-deps anaconda-dracut dracut-config-generic dracut-network net-tools \
       grub2-efi-x64-cdboot plymouth default-fonts-core-sans xorrisofs squashfs-tools && dnf clean all
 RUN mkdir -p /boot/efi && cp -ra /usr/lib/efi/*/*/EFI /boot/efi
+COPY anaconda.conf /etc/anaconda/conf.d/50-cells.conf
 ARG ISO_YAML=iso.yaml
 COPY ${ISO_YAML} /usr/lib/image-builder/bootc/iso.yaml
 COPY ${KICKSTART} /usr/share/anaconda/interactive-defaults.ks

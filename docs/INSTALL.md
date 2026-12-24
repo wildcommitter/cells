@@ -18,8 +18,11 @@ need podman or a VM are apps, not sandboxed builds: their output depends on the 
 
 ## Install
 Write the ISO to a USB stick, boot it and follow Anaconda. It installs from the ISO itself; no network is needed, and
-the host never gets one. Use Btrfs. On first boot cells unpacks its templates and defines `work` and `default-dvm`;
-`sys-net` takes every network card.
+the host never gets one. Anaconda still shows a network screen first: set the host's name there if you like, and press
+Continue. Keep the automatic layout, which is Btrfs, and turn on "Encrypt my data". Leave root disabled and create your
+user as an administrator. Anaconda calls itself pre-release here; that is expected.
+
+On first boot cells unpacks its templates and defines `work` and `default-dvm`; `sys-net` takes every network card.
 
 After the first login, as secureblue recommends: `ujust setup-usbguard` with your keyboard and mouse plugged in, and
 consider `nosmt=force` (see THREAT_MODEL.md). Then run `ujust audit-secureblue`; THREAT_MODEL.md explains the findings
