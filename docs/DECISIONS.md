@@ -249,8 +249,8 @@ throwaway Fedora Cloud VM (image checked against Fedora's signed CHECKSUM); noth
   `localhost/cells-host` signed with `/usr/share/pki/containers/cells.pub`. Per-image scopes are not valid for that
   transport, so the rule covers all local images: the host runs no other containers. secureblue keeps its policy in
   `/usr/share/containers/policy.json`; the build fails if the edited policy does not load.
-- Tested (`iso/test/install.sh`): the test ISO installs unattended under UEFI onto a blank disk in about 3 minutes; the
-  installed system and the qcow2 boot and report the same state: SELinux enforcing, Btrfs subvolume for qubes, six
+- Tested (`iso/test/install.sh`): the test ISO installs unattended under UEFI onto a blank disk in about 4 minutes; the
+  installed system and the qcow2 boot and report the same state: SELinux enforcing, Btrfs subvolume for qubes, eight
   templates, standard qubes, cellsd and both network qubes active, nested on, no host address.
 - Known, harmless: `systemd-remount-fs` fails on the installed system (bootc's composefs root cannot be remounted), and
   `efi.automount` on the qcow2. `bootc status` does not name the image in the report yet. QEMU crashes on exit in
