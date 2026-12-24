@@ -328,6 +328,20 @@ start if that fails. Shared files stay at `s0` (kernels, templates, ISOs): a VMM
   once, so the host test asks the loaded policy (/sys/fs/selinux/access) instead of trying to open sys-net's card.
   It asks for read and write: Fedora's categories constrain those (and ioctl) for devices, not open alone.
 
+## Expected SELinux denials
+A boot of the host image logs a few denials that are not about cells. The host boot test lists them exactly
+(`test/host-boot/export.sh`) and fails on any other. They are refused, not allowed: allowing them would give base
+services more rights and gain nothing.
+
+- `tuned` asks bootc at start whether it has `loader-entries set-options-for-source`. bootc first tests whether it may
+  set labels (`chcon`), then tries to label a copy of itself `install_exec_t`, and may do neither. tuned must not gain
+  bootc's rights.
+- `tuned-ppd` tries to write Python's cache under `/usr`, which is read-only on an installed system anyway.
+- systemd looks at unbound's `root.key` link for a start condition of secureblue's. The host has no network,
+  so it needs no DNSSEC key.
+- `unshare`, by the test itself: programs may not make user namespaces. The test needs this one in the log, as proof
+  that it read the log.
+
 ## Audio
 The host owns audio (the build prompt), so a qube's sound must reach the desktop's PipeWire through something cells
 controls, in Rust and sandboxed. crosvm's own virtio-snd offers only the null, file and cras (ChromeOS) backends, none

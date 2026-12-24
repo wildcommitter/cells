@@ -48,6 +48,17 @@ cd /run/results || exit 1
   echo "HOST-ADDRESSES: $(ip -br addr | awk '$1 != "lo" && $3 != "" {print}' | tr '\n' ';')"; echo "HOST-ROUTES: $(ip route; ip -6 route | grep -v '^\(fe80\|::1\|multicast\)')"
   ls -lZ /dev/vfio; journalctl -b --no-pager -o cat -u 'cells-sys@sys-net' | grep -a cells-netinfo; systemctl status --no-pager -n 25 cells-net 'cells-sys@*' cellsd; journalctl -b --no-pager -o cat -u cellsd; } > net.txt 2>&1
 { ausearch -m avc,user_avc -ts boot 2>/dev/null || journalctl -b -k -g 'avc:' --no-pager; } > avc.txt
+# Every denial must be one of these, whose causes are known and harmless (docs/DECISIONS.md, "Expected SELinux denials").
+# The last is this test's own (probe.sh): without it the log was not read, and an empty list would prove nothing.
+known='\{ mac_admin \} .*comm="chcon" .*scontext=system_u:system_r:tuned_t:s0 .*tclass=capability2
+\{ relabelto \} .*comm="bootc" .*scontext=system_u:system_r:tuned_t:s0 tcontext=system_u:object_r:install_exec_t:s0 tclass=file
+\{ write \} .*comm="tuned-ppd" name="__pycache__" .*scontext=system_u:system_r:tuned_ppd_t:s0 tcontext=system_u:object_r:lib_t:s0 tclass=dir
+\{ read \} .*comm="systemd" name="root.key" .*scontext=system_u:system_r:init_t:s0 tcontext=system_u:object_r:named_cache_t:s0 tclass=lnk_file
+\{ create \} .*comm="unshare" scontext=unconfined_u:unconfined_r:unconfined_t:.* tclass=user_namespace'
+grep 'avc: *denied' avc.txt | grep -vE "$known" > avc-unexpected.txt
+if ! grep -q 'comm="unshare".*tclass=user_namespace' avc.txt; then echo "FAIL no unexpected SELinux denials: the log lacks the test's own" >> probe.log
+elif [ -s avc-unexpected.txt ]; then echo "FAIL no unexpected SELinux denials: $(wc -l < avc-unexpected.txt), see avc-unexpected.txt" >> probe.log
+else echo "ok   no unexpected SELinux denials" >> probe.log; fi
 ausearch -m seccomp -ts boot > seccomp.txt 2>&1
 timeout 120 /usr/libexec/secureblue/audit_secureblue.py > audit.txt 2>&1 || echo "audit exit $?" >> audit.txt
 # SELinux alone must keep one qube's VMM away from another's disk. This runs as root, so file owners do not matter.
