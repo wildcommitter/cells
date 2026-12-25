@@ -54,9 +54,9 @@ COPY --from=guests templates/ /usr/share/cells/templates/
 COPY --from=guests apps/ /usr/share/cells/apps/
 COPY --from=build /out/ /
 RUN set -eux; \
-    dnf -y install --setopt=install_weak_deps=False niri virglrenderer noctalia; \
+    dnf -y install --setopt=install_weak_deps=False niri virglrenderer noctalia mesa-libEGL mesa-libGL; \
     for tool in foot swaylock wpctl brightnessctl; do command -v "$tool"; done; \
-    crosvm version; cloud-hypervisor --version; vhost-device-sound --version; vhost-device-sound --help | grep -q -- --capture; \
+    crosvm version; cloud-hypervisor --version; vhost-device-sound --version; vhost-device-sound --help | grep -q -- --capture; ldd /usr/bin/qemu-kvm | grep -q libEGL; \
     ldd /usr/bin/crosvm /usr/bin/cloud-hypervisor /usr/bin/cells-wlctx /usr/bin/vhost-device-sound | { ! grep 'not found'; }; \
     niri validate --config /etc/niri/config.kdl; \
     /tmp/build/allow-nested-kvm.sh; \

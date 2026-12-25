@@ -8,7 +8,7 @@ SupplementaryGroups=kvm
 # cellsd wrote /run/cells/q%i.args; QEMU adds its own seccomp sandbox (-sandbox on).
 ExecStart=/usr/libexec/cells/qube %i
 # QEMU's SDL window connects to the qube's filtered window socket, named in the environment file.
-Environment=SDL_VIDEODRIVER=wayland XDG_RUNTIME_DIR=/run/cells/q%i HOME=/run/cells/q%i
+Environment=SDL_VIDEODRIVER=wayland XDG_RUNTIME_DIR=/run/cells/q%i HOME=/run/cells/q%i GALLIUM_DRIVER=llvmpipe LIBGL_ALWAYS_SOFTWARE=1
 EnvironmentFile=/run/cells/q%i.env
 ProtectSystem=strict
 ProtectHome=yes
@@ -34,5 +34,5 @@ LockPersonality=yes
 RestrictRealtime=yes
 RestrictSUIDSGID=yes
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
-# No MemoryDenyWriteExecute: the qube's service cannot reach the GPU, so Mesa draws in software, and both its
-# llvmpipe and softpipe drivers need writable executable memory (tested: QEMU crashes with it).
+# No MemoryDenyWriteExecute: the qube's service cannot reach the GPU, so Mesa draws in software (llvmpipe,
+# forced by GALLIUM_DRIVER above), and its JIT needs writable executable memory (tested: QEMU crashes with it).

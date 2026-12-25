@@ -98,7 +98,8 @@ pub fn compositor_label(id: u8) -> String {
 }
 
 /// A standalone qube: QEMU, because crosvm boots neither ISOs nor UEFI installers. Its screen is QEMU's SDL
-/// window without GL, which connects to the qube's filtered window socket like any qube's programs.
+/// window with GL, rendered in software by Mesa's llvmpipe (forced by the service environment), which connects
+/// to the qube's filtered window socket like any qube's programs.
 /// SDL, not GTK: GTK's image loaders start helper processes, which QEMU's sandbox forbids, and it crashed.
 /// The first element is the program.
 pub fn standalone_arguments(paths: &Paths, name: &str, qube: &Qube) -> Vec<String> {
@@ -124,7 +125,7 @@ pub fn standalone_arguments(paths: &Paths, name: &str, qube: &Qube) -> Vec<Strin
         add("-drive", format!("file={},media=cdrom,readonly=on,if=ide", show(&paths.isos.join(iso))));
     }
     add("-device", "virtio-vga".into());
-    add("-display", "sdl,gl=off".into());
+    add("-display", "sdl,gl=on".into());
     add("-device", "qemu-xhci".into());
     add("-device", "usb-tablet".into());
     add("-device", "virtio-rng-pci".into());
@@ -212,6 +213,7 @@ mod tests {
         let args = standalone_arguments(&Paths::default(), "full", &q).join(" ");
         assert!(args.starts_with("/usr/bin/qemu-kvm ") && args.contains("-cpu host,-vmx,-svm"));
         assert!(args.contains("/var/lib/cells/isos/a.iso,media=cdrom") && args.contains("-sandbox on"));
+        assert!(args.contains("-display sdl,gl=on"), "standalone display uses Mesa llvmpipe, not gl=off");
         assert!(!args.contains("-netdev"));
     }
 

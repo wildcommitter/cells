@@ -65,7 +65,7 @@ read the clipboard of other qubes, or use another qube's services without permis
 2. Each qube has an SELinux category of its own, which covers its process, disks and window socket, and for sys-net
    and sys-usb their passed-through devices. And categories limit a VMM that was taken over; they do
    not stop a bug in KVM itself, which lands in the host's kernel.
-3. Standalone qubes' QEMU may map writable executable memory: Mesa draws its window in software and needs it.
+3. Standalone qubes' QEMU may map writable executable memory: its SDL display uses Mesa llvmpipe (software GL, `gl=on`), whose JIT needs it.
 4. The private signing key has no password, and lives on the build machine.
 5. sys-usb's controllers leave the host at the end of the initramfs, once the root file system is unlocked, not when
    the bus is scanned: a USB keyboard or token on them must answer the unlock prompt. A device plugged in at boot
